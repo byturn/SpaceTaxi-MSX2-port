@@ -214,6 +214,7 @@ class Z80:
             else:
                 if y == 6: self.f |= C_
                 elif y == 7: self.f ^= C_
+                elif y == 5: self.a ^= 0xFF; self.f |= H_ | N_        # CPL
                 else:                                # RLCA RRCA RLA RRA (only carry changes)
                     a, c = self.a, self.f & C_
                     if y == 0: self.a = (a << 1 | a >> 7) & 0xFF; nc = a >> 7
@@ -282,6 +283,10 @@ class Z80:
             r = -v
             self.f = self.szf(r, N_ | (C_ if v else 0))
             self.a = r & 0xFF
+        elif op in (0x43, 0x53, 0x63, 0x73):         # LD (nn),rr
+            self.ww(self.fetch16(), self.getrp((op >> 4) & 3))
+        elif op in (0x4B, 0x5B, 0x6B, 0x7B):         # LD rr,(nn)
+            self.setrp((op >> 4) & 3, self.rw(self.fetch16()))
         else: raise RuntimeError('ed %02X' % op)
 
     def cb(self):

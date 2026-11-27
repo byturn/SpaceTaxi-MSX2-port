@@ -52,15 +52,9 @@ def gen_tables():
         pairs.append('db ' + ','.join('0x%02X' % ((m << 4 if p & 2 else 0) | (m if p & 1 else 0)) for p in range(4)))
     db(pairs, 'pairtab.inc', 'PAIRTAB[c64 colour*4 + pair] = two dots (left = bit 1 of the pair) in the MSX colour index')
     rs = []
-    for b in range(256):
+    for b in range(256):          # graphics: keep source columns 0 1 3 4 6 7 (drop 2 and 5), see tools/glyph6.py
         v = 0
-        for j in range(6):
-            x0, x1 = j * 8 / 6.0, (j + 1) * 8 / 6.0
-            cov = 0.0
-            for sx in range(int(x0), min(8, int(x1) + 1)):
-                w = min(x1, sx + 1) - max(x0, sx)
-                if w > 0 and b >> (7 - sx) & 1: cov += w
-            v = (v << 1) | (1 if cov / (x1 - x0) >= 0.5 else 0)
+        for c in (0, 1, 3, 4, 6, 7): v = (v << 1) | ((b >> (7 - c)) & 1)
         rs.append(v << 2)
     db(['db ' + ','.join('0x%02X' % rs[r + k] for k in range(16)) for r in range(0, 256, 16)], 'resamp.inc', 'RESAMP[b]: 8 C64 dots -> 6 MSX dots (coverage >= 0.5), bits 7-2')
     ct = []

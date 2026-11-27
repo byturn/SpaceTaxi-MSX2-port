@@ -33,6 +33,8 @@ bad = 0
 tests = [list(ch[i * 8:i * 8 + 8]) for i in range(256)]
 random.seed(1)
 tests += [[random.choice([0, 0, 0x3C, 0x18, 0x66, 0x7E, 0x42, random.randrange(256) & 0x7E]) for _ in range(8)] for _ in range(400)]
+tests += [[0xFF] + [0x81 | (random.randrange(256) & 0x7E) for _ in range(6)] + [0xFF] for _ in range(300)]   # inverse boxes
+tests += [[0x03] * 8, [0x01] * 8, [0x07, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x07], [0x18] * 8]         # edge lines
 for t in tests:
     got, want = run(t), conv(t)
     if got != want:

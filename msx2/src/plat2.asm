@@ -274,7 +274,66 @@ chr_init:
         ret
 
 ; ---- conv_glyph: HL = 8 C64 rows, DE = 8 rows of 6 dots (bits 7-2).  Same algorithm as tools/glyph6.py (see there for the rules).  Clobbers everything.
-conv_glyph:
+conv_glyph:                     ; wrapper: inverse-video boxes (full frame of ink, e.g. the panel digits) are converted through their holes
+        ld (conv_dst),de
+        ld a,(hl)
+        cp 0xFF
+        jp nz,conv_core
+        push hl
+        ld de,7
+        add hl,de
+        ld a,(hl)
+        pop hl
+        cp 0xFF
+        jr z,.rows
+        ld de,(conv_dst)
+        jp conv_core
+.rows:  push hl
+        ld b,8
+.ck:    ld a,(hl)
+        and 0x81
+        cp 0x81
+        jr nz,.no
+        inc hl
+        djnz .ck
+        pop hl
+        ld de,gsrc              ; hole glyph: rows 0 and 7 empty, rows 1-6 inverted
+        xor a
+        ld (de),a
+        inc de
+        inc hl
+        ld b,6
+.iv:    ld a,(hl)
+        cpl
+        ld (de),a
+        inc hl
+        inc de
+        djnz .iv
+        xor a
+        ld (de),a
+        ld hl,gsrc
+        ld de,(conv_dst)
+        call conv_core
+        ld de,(conv_dst)        ; frame rows full, hole rows inverted back
+        ld a,0xFC
+        ld (de),a
+        inc de
+        ld b,6
+.fx:    ld a,(de)
+        cpl
+        and 0xFC
+        ld (de),a
+        inc de
+        djnz .fx
+        ld a,0xFC
+        ld (de),a
+        ret
+.no:    pop hl
+        ld de,(conv_dst)
+        jp conv_core
+
+conv_core:
+        ld (gsrcp),hl
         push de
         push hl
         ld hl,gcols             ; transpose: gcols[c] bit r = row r bit (7-c)
@@ -305,7 +364,7 @@ conv_glyph:
         ld a,(gcols)
         or a
         jr z,.text
-        pop de                  ; graphic glyph (ink in column 0): area resample per row
+.graph: pop de                  ; graphic glyph (ink in column 0): area resample per row
         ld b,8
 .gr:    ld a,(hl)
         inc hl
@@ -348,6 +407,15 @@ conv_glyph:
         sub c
         inc a
         ld (gw),a               ; width
+        ld a,(gcols + 7)
+        or a
+        jr z,.wide
+        ld a,(gw)
+        cp 5
+        jr nc,.wide
+        ld hl,(gsrcp)           ; narrow ink touching the right edge (border lines, corners): graphics
+        jp .graph
+.wide:  ld a,(gw)
         ld e,c
         ld d,0
         ld hl,gcols

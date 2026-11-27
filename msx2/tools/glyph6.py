@@ -8,24 +8,31 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 't65
 
 
 def area_row(b):
+    """graphics (terrain, borders): 8 -> 6 dots by dropping source columns 2 and 5 (0-based, mirror symmetric): a diagonal then keeps a regular
+    step (one skipped column every third dot) instead of the big jump that dropping the two centre columns makes."""
     v = 0
-    for j in range(6):
-        x0, x1 = j * 8 / 6.0, (j + 1) * 8 / 6.0
-        cov = 0.0
-        for sx in range(int(x0), min(8, int(x1) + 1)):
-            w = min(x1, sx + 1) - max(x0, sx)
-            if w > 0 and b >> (7 - sx) & 1: cov += w
-        v = (v << 1) | (1 if cov / (x1 - x0) >= 0.5 else 0)
+    for c in (0, 1, 3, 4, 6, 7):
+        v = (v << 1) | ((b >> (7 - c)) & 1)
     return v << 2
 
 
 def conv(rows):
+    if rows[0] == 0xFF and rows[7] == 0xFF and all(b & 0x81 == 0x81 for b in rows):
+        # inverse video box (the digits of the status panel): the digit is the hole; convert the hole like a text glyph and invert back
+        inner = conv_text([0] + [(~b) & 0xFF for b in rows[1:7]] + [0])
+        return [0xFC] + [(~r) & 0xFC for r in inner[1:7]] + [0xFC]
+    return conv_text(rows)
+
+
+def conv_text(rows):
     cols = [sum(((rows[r] >> (7 - c)) & 1) << r for r in range(8)) for c in range(8)]
     if cols[0]:
         return [area_row(b) for b in rows]
     nz = [c for c in range(8) if cols[c]]
     if not nz: return [0] * 8
     ink = cols[nz[0]:nz[-1] + 1]
+    if cols[7] and len(ink) <= 4:
+        return [area_row(b) for b in rows]       # narrow ink at the right edge (border lines, corners): graphics, keep their position
     while True:
         n = len(ink)
         if n > 5:

@@ -110,3 +110,8 @@ Known risks: pointer values stored in tables that are built at run time are not 
 * The MUSE logo ($DB $DE $DF $E0 $E1) is a bitmap drawn straight into VRAM (muse.inc), redrawn whenever cells were redrawn; no sprites.
 * "USE JOYSTICK ..." / "FIRE TO SELECT" strings are blanked in the ROM copy of the C64 image (mkrom.py): joystick port 1 and the cursor keys are always read together.
 * Not done: sprite/background priority (C64 $D01B), early-clock for sprites left of the screen, software collision ($D01E/$D01F are still 0: the taxi cannot crash or board yet), sound.
+
+## Glyph conversion rules (tools/glyph6.py = reference, `conv_glyph` in plat2.asm, checked by tools/t6502/test_glyph.py)
+* Graphics (tiles, borders, anything with ink in column 0, or narrow ink touching column 7): keep source columns 0 1 3 4 6 7, i.e. drop 2 and 5 (mirror symmetric) -> diagonals keep a regular step.
+* Text-like glyphs (column 0 empty): ink columns merged (identical neighbours nearest the centre first) to <= 5 wide, centred when narrower; a 2-dot stem in a 4-wide glyph (I, 1) becomes 1 dot.
+* Inverse-video boxes (full frame of ink: the status panel digits): the hole is converted like a text glyph and inverted back.
