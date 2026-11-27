@@ -123,33 +123,90 @@ frame_sync:                     ; wait for the next vblank, then bring the scree
 ; ------------------------------------------------------------------------------------------------ cell drawing
 ; DE = cell offset (0..999): draw the 6x8 glyph SCR[off] in color COL[off] (4 bits per dot, black background) at the cell's VRAM address.
 draw_cell:
-        ld hl,COL
-        add hl,de
-        ld a,(hl)
-        and 15
-        add a,a
-        add a,a
-        ld ixl,a                ; color * 4: index into PAIRTAB
-        ld hl,SCR
-        add hl,de
-        ld l,(hl)               ; char
-        ld h,0
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        push de
-        ld de,CH6
-        add hl,de               ; HL = glyph rows
-        ex de,hl                ; DE = glyph pointer
-        pop hl                  ; HL = cell offset
-        push de
+        ld h,d                  ; BC = VRAM address of the cell's first byte
+        ld l,e
         add hl,hl
         ld bc,celltab
         add hl,bc
         ld c,(hl)
         inc hl
-        ld b,(hl)               ; BC = VRAM address of the cell's first byte
-        pop de
+        ld b,(hl)
+        ld (dc_addr),bc
+        ld hl,COL
+        add hl,de
+        ld a,(hl)
+        and 15
+        ld b,a                  ; B = colour
+        ld hl,SCR
+        add hl,de
+        ld c,(hl)               ; C = char
+        ld a,(dc_chr)           ; same glyph and colour as the previous cell (an animated glyph fills many cells): copy that cell with the VDP
+        cp c
+        jr nz,.build
+        ld a,(dc_col)
+        cp b
+        jp z,.copy
+.build: ld a,c
+        ld (dc_chr),a
+        ld a,b
+        ld (dc_col),a
+        ld a,b
+        add a,a
+        add a,a
+        ld ixl,a                ; color * 4: index into PAIRTAB
+        ld l,c
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld de,CH6
+        add hl,de               ; HL = glyph rows
+        ld de,CBUF
+        ld iyl,8
+.br:    ld a,(hl)
+        inc hl
+        ld ixh,a
+        rlca
+        rlca
+        and 3
+        add a,ixl
+        ld c,a
+        ld b,PAIRTAB >> 8
+        ld a,(bc)
+        ld (de),a
+        inc de
+        ld a,ixh
+        rrca
+        rrca
+        rrca
+        rrca
+        and 3
+        add a,ixl
+        ld c,a
+        ld a,(bc)
+        ld (de),a
+        inc de
+        ld a,ixh
+        rrca
+        rrca
+        and 3
+        add a,ixl
+        ld c,a
+        ld a,(bc)
+        ld (de),a
+        inc de
+        dec iyl
+        jr nz,.br
+        ld bc,(dc_addr)
+        ld a,c                  ; this cell is the source of the next copies: x (dots) and y of its top left corner
+        and 0x7F
+        add a,a
+        ld (CMDBLK),a
+        ld a,c
+        rlca
+        ld a,b
+        rla
+        ld (CMDBLK + 2),a
         ld a,b                  ; R#14 = A16..A14 of the address (cells never straddle 4000h)
         rlca
         rlca
@@ -157,90 +214,138 @@ draw_cell:
         out (VDP_C),a
         ld a,0x8E
         out (VDP_C),a
-        ld iyl,8                ; rows
-.row:   ld a,c
-        out (VDP_C),a
+        ld e,c                  ; DE = line address (low byte, high byte | 40h)
         ld a,b
         and 0x3F
         or 0x40
+        ld d,a
+        ld hl,CBUF
+        ld c,VDP_D
+        ld b,8
+.row:   ld a,e
         out (VDP_C),a
-        ld a,(de)
-        inc de
-        ld ixh,a
-        rlca
-        rlca
-        and 3
-        add a,ixl
-        ld l,a
-        ld h,PAIRTAB >> 8
-        ld a,(hl)
-        out (VDP_D),a
-        ld a,ixh
-        rrca
-        rrca
-        rrca
-        rrca
-        and 3
-        add a,ixl
-        ld l,a
-        ld a,(hl)
-        out (VDP_D),a
-        ld a,ixh
-        rrca
-        rrca
-        and 3
-        add a,ixl
-        ld l,a
-        ld a,(hl)
-        out (VDP_D),a
-        ld a,c                  ; next line: +128
-        add a,0x80
-        ld c,a
-        jr nc,.nx
+        ld a,d
+        out (VDP_C),a
+        outi
+        outi
+        outi
+        inc b                   ; outi counts B down: keep the row counter in B
         inc b
-.nx:    dec iyl
-        jr nz,.row
+        inc b
+        ld a,e                  ; next line: +128
+        add a,0x80
+        ld e,a
+        jr nc,.nx
+        inc d
+.nx:    djnz .row
+        ret
+.copy:  ld bc,(dc_addr)         ; HMMM (VRAM -> VRAM, 6 x 8 dots) from the last drawn cell
+        ld a,c
+        and 0x7F
+        add a,a
+        ld (CMDBLK + 4),a
+        ld a,c
+        rlca
+        ld a,b
+        rla
+        ld (CMDBLK + 6),a
+.cw:    in a,(VDP_C)            ; S#2 bit 0 = command executing
+        rrca
+        jr c,.cw
+        ld a,32                 ; R#17 = 32: the next 15 bytes go to R#32..R#46
+        out (VDP_C),a
+        ld a,0x91
+        out (VDP_C),a
+        ld hl,CMDBLK
+        ld bc,0x0F00 + 0x9B
+        otir
         ret
 
-flush_dirty:
-        ld a,(dq_full)
-        or a
-        jr nz,.full
+flush_dirty:                    ; draw the cells flagged in DIRTYMAP (the queue DQ is only a hint now): at most a budget per call so an animated glyph
+        ld a,0xFF               ; with hundreds of cells does not freeze the game; a big change (level start) is drawn in one go
+        ld (dc_chr),a           ; the cell cache of draw_cell is stale (glyphs may have changed)
+        ld (dc_col),a
         ld a,(dq_n)
-        or a
+        ld hl,dq_full
+        or (hl)
+        ld hl,fd_pend
+        or (hl)
         ret z
-        ld b,a
-        ld hl,DQ
-.q:     ld e,(hl)
-        inc hl
-        ld d,(hl)
-        inc hl
-        push bc
-        push hl
-        call draw_cell
-        pop hl
-        pop bc
-        djnz .q
-        jr .done
-.full:  ld de,0
-.f:     push de
-        call draw_cell
-        pop de
-        inc de
-        ld a,d
-        cp 3
-        jr c,.f
-        ld a,e
-        cp 0xE8
-        jr c,.f
-.done:  xor a
-        ld (muse_drawn),a       ; cells were redrawn: the logo bitmap (if shown) may be damaged, draw it again
+        ld a,2                  ; status register 2 (command executing flag) is read while cells are copied
+        out (VDP_C),a
+        ld a,0x8F
+        out (VDP_C),a
+        ld hl,(dirty_cnt)
+        ld de,500
+        or a
+        sbc hl,de
+        ld hl,150
+        jr c,.bud
+        ld hl,1000
+.bud:   ld (fd_bud),hl
         ld hl,DIRTYMAP
-        ld de,DIRTYMAP + 1
-        ld bc,127
-        ld (hl),0
-        ldir
+        ld (fd_ptr),hl
+        ld hl,0
+        ld (fd_cell),hl
+.byte:  ld hl,(fd_ptr)
+        ld a,(hl)
+        or a
+        jr z,.skipbyte
+        ld a,0x80
+        ld (fd_mask),a
+.bit:   ld hl,(fd_ptr)
+        ld a,(fd_mask)
+        and (hl)
+        jr z,.nbit
+        ld a,(fd_mask)
+        cpl
+        and (hl)
+        ld (hl),a
+        ld de,(fd_cell)
+        call draw_cell
+        ld hl,(fd_bud)
+        dec hl
+        ld (fd_bud),hl
+        ld a,h
+        or l
+        jr z,.stop
+.nbit:  ld hl,(fd_cell)
+        inc hl
+        ld (fd_cell),hl
+        ld a,(fd_mask)
+        srl a
+        ld (fd_mask),a
+        jr nz,.bit
+        jr .nextbyte
+.skipbyte:
+        ld hl,(fd_cell)
+        ld de,8
+        add hl,de
+        ld (fd_cell),hl
+.nextbyte:
+        ld hl,(fd_ptr)
+        inc hl
+        ld (fd_ptr),hl
+        ld de,DIRTYMAP + 125
+        or a
+        sbc hl,de
+        jr nz,.byte
+        xor a                   ; everything is drawn
+        ld (fd_pend),a
+        jr .done
+.stop:  ld a,1                  ; budget used up: the rest follows at the next frame sync
+        ld (fd_pend),a
+.done:  in a,(VDP_C)
+        rrca
+        jr c,.done
+        xor a                   ; back to status register 0 (the ISR reads it)
+        out (VDP_C),a
+        ld a,0x8F
+        out (VDP_C),a
+        ld hl,0
+        ld (dirty_cnt),hl
         xor a
+        ld (muse_drawn),a       ; cells were redrawn: the logo bitmap (if shown) may be damaged, draw it again
         ld (dq_n),a
         ld (dq_full),a
         ret
@@ -248,6 +353,17 @@ flush_dirty:
 ; ------------------------------------------------------------------------------------------------ charset
 ; chr_init: CHR <- charset file from the data bank (C64 8x8 rows), CH6 <- the 6x8 resampled glyphs
 chr_init:
+        ld hl,CMDBLK            ; VDP command block for HMMM: SX SY DX DY are filled in as needed
+        ld de,CMDBLK + 1
+        ld bc,14
+        ld (hl),0
+        ldir
+        ld a,6
+        ld (CMDBLK + 8),a       ; NX
+        ld a,8
+        ld (CMDBLK + 10),a      ; NY
+        ld a,0xD0
+        ld (CMDBLK + 14),a      ; HMMM
         ld hl,CCACHE            ; empty conversion cache (all zero = blank glyph -> blank glyph)
         ld de,CCACHE + 1
         ld bc,111
@@ -281,8 +397,15 @@ chr_init:
         ex de,hl
         pop bc
         djnz .cg
+        ld hl,DIRTYMAP          ; the first frame sync draws everything
+        ld de,DIRTYMAP + 1
+        ld bc,124
+        ld (hl),0xFF
+        ldir
+        ld hl,1000
+        ld (dirty_cnt),hl
         ld a,1
-        ld (dq_full),a          ; the first frame sync draws everything
+        ld (dq_full),a
         ret
 
 ; ---- conv_glyph: HL = 8 C64 rows, DE = 8 rows of 6 dots (bits 7-2).  Same algorithm as tools/glyph6.py (see there for the rules).  Clobbers everything.
@@ -424,8 +547,19 @@ conv_core:
         jr z,.wide
         ld a,(gw)
         cp 5
-        jr nc,.wide
-        ld hl,(gsrcp)           ; narrow ink touching the right edge (border lines, corners): graphics
+        jr c,.grp
+        ld hl,(gsrcp)           ; wide ink touching the right edge: graphics (slopes) when every row is a run of ink ending at the right edge
+        ld b,8
+.ra:    ld a,(hl)
+        inc hl
+        or a
+        jr z,.rn
+        ld d,a
+        inc a
+        and d
+        jr nz,.wide
+.rn:    djnz .ra
+.grp:   ld hl,(gsrcp)           ; narrow ink touching the right edge (border lines, corners) or a slope: graphics
         jp .graph
 .wide:  ld a,(gw)
         ld e,c

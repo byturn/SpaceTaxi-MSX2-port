@@ -448,6 +448,9 @@ dirty_hl:
         ld a,b
         or (hl)
         ld (hl),a
+        ld hl,(dirty_cnt)
+        inc hl
+        ld (dirty_cnt),hl
         ld a,(dq_n)
         cp DQ_SIZE
         jr nc,.full

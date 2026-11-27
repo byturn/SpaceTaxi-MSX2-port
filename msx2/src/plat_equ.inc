@@ -104,3 +104,14 @@ chr_n           equ PV + 0xEB           ; number of glyphs in CHRLIST
 chr_ovf         equ PV + 0xEC           ; 1 = more glyphs than CHRLIST holds, look at all the CHRFLAGs
 chr_li          equ PV + 0xED
 CHRLIST         equ DIRTYMAP + 0xF0     ; 15 glyph numbers changed since the last frame sync
+dc_chr          equ PV + 0xEE           ; draw_cell: char / colour whose 8 x 3 bytes are in CBUF (0FFh = none)
+dc_col          equ PV + 0xEF
+CBUF            equ SPRRAM + 0x80       ; shares SBUF (the sprite upload scratch, not used while cells are drawn)
+fd_cell         equ PV + 0xF0           ; word: cell offset while flush_dirty walks the dirty bitmap
+fd_ptr          equ PV + 0xF2           ; word
+fd_mask         equ PV + 0xF4
+fd_bud          equ PV + 0xF5           ; word: cells still allowed in this flush
+fd_pend         equ PV + 0xF7           ; 1 = flagged cells are left over
+dirty_cnt       equ PV + 0xF8           ; word: cells flagged since the last flush
+dc_addr         equ PV + 0xFA           ; word: VRAM address of the cell being drawn
+CMDBLK          equ 0xC1C0              ; 15 bytes: VDP command registers R#32..R#46 for HMMM cell copies

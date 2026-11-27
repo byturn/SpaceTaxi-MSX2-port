@@ -31,7 +31,7 @@ def conv_text(rows):
     nz = [c for c in range(8) if cols[c]]
     if not nz: return [0] * 8
     ink = cols[nz[0]:nz[-1] + 1]
-    if cols[7] and len(ink) <= 4:
+    if cols[7] and (len(ink) <= 4 or all(b == 0 or b & (b + 1) == 0 for b in rows)):   # narrow ink, or slopes (every row a run ending at the right edge)
         return [area_row(b) for b in rows]       # narrow ink at the right edge (border lines, corners): graphics, keep their position
     while True:
         n = len(ink)
