@@ -137,7 +137,17 @@ def build_sprites():
         f = ex[i * 192:(i + 1) * 192]
         pl = [f[k * 48:(k + 1) * 48] for k in range(4)]
         p = 0xCC + i
-        ptr[p] = add(0x03, top, pl[:2]) if empty(pl[2]) and empty(pl[3]) else add(0x0F, top, pl)
+        kind = 0x0F
+        if p in (0xD1, 0xD2, 0xD5):      # thrust puff on the right: the 16 dot wide frame is too narrow, move it into a second plane pair 16 dots right
+            pl = [bytearray(x) for x in pl]
+            for k in (0, 1):
+                for r in range(16):
+                    if pl[k][16 + r] & 1:        # column 15
+                        pl[k][16 + r] &= 0xFE
+                        pl[k + 2][r] |= 0x20     # column 18 of the frame
+                        pl[k + 2][32 + r] = pl[k][32 + r]
+            kind = 0x8F
+        ptr[p] = add(0x03, top, pl[:2]) if empty(pl[2]) and empty(pl[3]) else add(kind, top, pl)
     names = []
     for ln in open(os.path.join(ROOT, 'art', 'hazards.txt'), encoding='utf-8'):
         if ln.startswith('['): names.append(ln[1:ln.index(']')])

@@ -111,11 +111,12 @@ frame_sync:                     ; wait for the next vblank, then bring the scree
         ld (last_frame),a
         xor a
         ld (coll_valid),a       ; the collision registers are recomputed on the next read
+        call update_sprites     ; sprite tables first: they must be written during the vblank, not while the beam is drawing
         ld a,(chr_any)
         or a
         call nz,chr_update
         call flush_dirty
-        jp update_sprites
+        jp muse_update
 
 ; ------------------------------------------------------------------------------------------------ cell drawing
 ; DE = cell offset (0..999): draw the 6x8 glyph SCR[off] in color COL[off] (4 bits per dot, black background) at the cell's VRAM address.
@@ -813,15 +814,44 @@ sprite_init:
         add a,4
         ld c,a
         djnz .i
+        ld hl,PMAP
+        ld b,8
+        xor a
+.pm:    ld (hl),a
+        inc hl
+        add a,4
+        djnz .pm
         xor a
         ld (spr_set),a
         ld (muse_drawn),a
+        ret
+
+plane_base:                     ; A = first hardware plane of the current slot (PMAP); preserves HL, DE, BC
+        push hl
+        push de
+        ld a,(spr_slot)
+        ld e,a
+        ld d,0
+        ld hl,PMAP
+        add hl,de
+        ld a,(hl)
+        pop de
+        pop hl
         ret
 
 update_sprites:
         xor a
         ld (muse_want),a
         ld (spr_slot),a
+        ld (PNEXT),a            ; planes are handed out in slot order from plane 0: everything not used stays hidden
+        ld hl,SATTR
+        ld b,32
+.pf:    ld (hl),0xD9
+        inc hl
+        inc hl
+        inc hl
+        inc hl
+        djnz .pf
 .slot:  ld a,(spr_slot)
         ld c,a
         ld a,(VIC + 0x15)       ; sprite enable bit of this slot?
@@ -878,7 +908,58 @@ update_sprites:
         or e
         jp z,.off
         ld (rec_addr),de
+        ld hl,(rec_addr)        ; number of planes of the record = highest used plane + 1
+        ld de,cur_kind
+        ld bc,1
+        ld a,BANK_SPR
+        call bank_ldir
+        ld a,(cur_kind)
+        ld c,4
+        bit 3,a
+        jr nz,.nn
+        dec c
+        bit 2,a
+        jr nz,.nn
+        dec c
+        bit 1,a
+        jr nz,.nn
+        dec c
+        bit 0,a
+        jr nz,.nn
+        dec c
+.nn:    ld a,c
+        ld (CURN),a
+        or a
+        jp z,.off
+        ld hl,PNEXT
+        ld b,(hl)
+        add a,b
+        cp 33
+        jp nc,.off              ; out of hardware planes
+        ld (hl),a
         ld a,(spr_slot)
+        ld e,a
+        ld d,0
+        ld hl,PMAP
+        add hl,de
+        ld (hl),b
+        ld hl,SBASE             ; first plane changed: the patterns have to be uploaded again
+        add hl,de
+        ld a,(hl)
+        cp b
+        jr z,.sameb
+        ld (hl),b
+        ld a,e
+        add a,a
+        ld l,a
+        ld h,0
+        ld bc,SKEY
+        add hl,bc
+        xor a
+        ld (hl),a
+        inc hl
+        ld (hl),a
+.sameb: ld a,(spr_slot)
         add a,a
         ld c,a
         ld b,0
@@ -947,9 +1028,7 @@ update_sprites:
         sub 51                  ; attribute y = C64 screen y - 1 = Y - 50 - 1
         add a,(hl)              ; + rows the art was trimmed at the top
         ld b,a
-        ld a,(spr_slot)         ; SATTR of plane 4*slot
-        add a,a
-        add a,a
+        call plane_base         ; SATTR of the slot's first plane
         add a,a
         add a,a
         ld l,a
@@ -965,15 +1044,33 @@ update_sprites:
         ld a,(hl)
         pop hl
         ld d,a
+        rlca                    ; kind bit 7: the second pair of planes sits to the right
+        and 1
+        ld (XPAIR),a
         ld e,0
 .pl:    srl d
         jr nc,.ph
         ld a,e
         cp 2
+        jr c,.top
+        ld a,(XPAIR)
+        or a
+        jr nz,.rt
         ld a,b
-        jr c,.py
-        add a,16                ; the lower pair of planes is 16 lines down
-.py:    ld (hl),a
+        add a,16                ; the second pair of planes is 16 lines down ...
+        ld (hl),a
+        inc hl
+        ld (hl),c
+        dec hl
+        jr .pn
+.rt:    ld (hl),b               ; ... or (kind bit 7) 16 dots to the right
+        inc hl
+        ld a,c
+        add a,16
+        ld (hl),a
+        dec hl
+        jr .pn
+.top:   ld (hl),b
         inc hl
         ld (hl),c
         dec hl
@@ -984,8 +1081,8 @@ update_sprites:
         inc hl
         inc hl
         inc e
-        ld a,e
-        cp 4
+        ld a,(CURN)
+        cp e
         jr nz,.pl
         jr .next
 .muse:  ld a,1
@@ -1000,28 +1097,23 @@ update_sprites:
         ld (hl),a
         inc hl
         ld (hl),a
-.hide:  ld a,(spr_slot)
-        add a,a
-        add a,a
-        add a,a
-        add a,a
-        ld l,a
-        ld h,0
-        ld de,SATTR
-        add hl,de
-        ld b,4
-.hp:    ld (hl),0xD9
-        inc hl
-        inc hl
-        inc hl
-        inc hl
-        djnz .hp
+.hide:
 .next:  ld a,(spr_slot)
         inc a
         ld (spr_slot),a
         cp 8
         jp nz,.slot
-        ld a,1                  ; attribute table -> VRAM
+        ld a,(PNEXT)            ; the first unused plane ends the sprite list
+        cp 32
+        jr nc,.nt
+        ld l,a
+        ld h,0
+        add hl,hl
+        add hl,hl
+        ld de,SATTR
+        add hl,de
+        ld (hl),0xD8
+.nt:    ld a,1                  ; attribute table -> VRAM
         ld b,14
         call vdp_reg
         ld hl,SPR_ATTR
@@ -1030,6 +1122,8 @@ update_sprites:
         ld b,128
         ld c,VDP_D
         otir
+        ret
+muse_update:
         ld a,(muse_want)
         or a
         jr z,.nomuse
@@ -1071,9 +1165,7 @@ upload:
         ld (hl),a
         ld c,0                  ; plane k
 .up:    push bc
-        ld a,(spr_slot)         ; VRAM plane number p = 4 * slot + k
-        add a,a
-        add a,a
+        call plane_base         ; VRAM plane number p = first plane of the slot + k
         add a,c
         ld (vram_tmp),a
         ld a,(cur_kind)
@@ -1134,8 +1226,8 @@ upload:
         otir
 .nxt:   pop bc
         inc c
-        ld a,c
-        cp 4
+        ld a,(CURN)
+        cp c
         jr nz,.up
         ret
 

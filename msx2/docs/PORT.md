@@ -115,3 +115,11 @@ Known risks: pointer values stored in tables that are built at run time are not 
 * Graphics (tiles, borders, anything with ink in column 0, or narrow ink touching column 7): keep source columns 0 1 3 4 6 7, i.e. drop 2 and 5 (mirror symmetric) -> diagonals keep a regular step.
 * Text-like glyphs (column 0 empty): ink columns merged (identical neighbours nearest the centre first) to <= 5 wide, centred when narrower; a 2-dot stem in a 4-wide glyph (I, 1) becomes 1 dot.
 * Inverse-video boxes (full frame of ink: the status panel digits): the hole is converted like a text glyph and inverted back.
+
+## Hardware sprite planes (update_sprites)
+* Planes are handed out each frame in slot order starting at plane 0 (a record needs highest-used-plane+1 planes); unused planes are y=$D9 and the first free plane gets y=$D8 (end of list).
+  Fixed `4*slot` plane numbers were wrong on openMSX: a taxi on planes 28/29 lost body rows, planes 8..27 showed nothing (cause not understood, planes 0..9 behave) - packing from plane 0 fixes it.
+  A slot whose first plane changes is uploaded again (`SBASE`).
+* Record kind: bits 0-3 = planes used, bit 7 = second plane pair 16 dots to the right instead of 16 lines down (thrust puff on the right, frames $D1 $D2 $D5).
+* Thrust flames are C64 sprite slot 2, pointers $D1-$D8 chosen by the joystick direction (table at $6DB0), toggled every other frame.
+* Software collision: see `src/collide.asm` (header comment) and `tools/t6502/test_collide.py`.

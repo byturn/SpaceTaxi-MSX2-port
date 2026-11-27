@@ -85,4 +85,8 @@ cv_dx           equ PV + 0xE2           ; word
 cv_dy           equ PV + 0xE4           ; word
 cv_r            equ PV + 0xE6
 cv_k            equ PV + 0xE7
-
+PMAP            equ SPRRAM + 0xD0       ; 8 bytes: first hardware plane of each slot
+PNEXT           equ SPRRAM + 0xD8       ; next free hardware plane while distributing planes
+CURN            equ SPRRAM + 0xD9       ; number of planes of the record being handled
+SBASE           equ SPRRAM + 0xE0       ; 8 bytes: first plane each slot was uploaded to
+XPAIR           equ SPRRAM + 0xDA       ; 1 = second plane pair of the current record is placed 16 dots to the right
