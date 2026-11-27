@@ -156,7 +156,14 @@ draw_cell:                      ; (char, colour) -> 6x8 image: kept in the atlas
         ld a,(hl)
         and 15
         ld b,a                  ; B = colour
-        ld a,d                  ; the blinking indicator cells (10, 11 of rows 23, 24) are always drawn dark grey: a sprite lights them
+
+        ld hl,SCR
+        add hl,de
+        ld c,(hl)               ; C = char
+        ld a,c                  ; the blinking indicator cells (10, 11 of rows 23, 24 showing glyph $68) are always drawn dark grey: a sprite lights them
+        cp 0x68
+        jr nz,.nf
+        ld a,d
         cp 3
         jr nz,.nf
         ld a,e
@@ -170,9 +177,6 @@ draw_cell:                      ; (char, colour) -> 6x8 image: kept in the atlas
         jr nz,.nf
 .f11:   ld b,11
 .nf:
-        ld hl,SCR
-        add hl,de
-        ld c,(hl)               ; C = char
         ld a,(pages_on)
         or a
         jr nz,.paged
@@ -1761,6 +1765,13 @@ panel_sprites:
         ld a,e
         add a,l
         ld l,a
+        ld a,d                  ; the cells must show the indicator glyph (not the title text)
+        or a
+        ld a,(SCR + 930)
+        jr z,.chk
+        ld a,(SCR + 970)
+.chk:   cp 0x68
+        jr nz,.next
         ld a,(hl)               ; C64 colour of the lit state (0 = off)
         or a
         jr z,.next              ; off: the plane stays hidden

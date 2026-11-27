@@ -9,6 +9,6 @@ proc samp {} {
   incr ::n
   if {$::n < 3000} { after time 0.0011 samp }
 }
-after time 29.5 samp
-after time 35 { set f [open "D:/MSX/__work/_spacetaxi/msx2/build/pc.txt" w]; dict for {k v} $::h { puts $f "$k $v" }; close $f }
-after time 35.5 { exit }
+after time 50 samp
+after time 56 { set f [open "D:/MSX/__work/_spacetaxi/msx2/build/pc.txt" w]; dict for {k v} $::h { puts $f "$k $v" }; close $f }
+after time 56.5 { exit }

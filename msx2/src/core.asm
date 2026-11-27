@@ -516,7 +516,12 @@ dirty_hl:
         cp 2
         jr nc,.ok1
 .pnl:   push hl
-        ld bc,COL
+        ld bc,SCR
+        add hl,bc
+        ld a,(hl)
+        cp 0x68                 ; only while the cell shows the indicator glyph (not the title text)
+        jr nz,.pn2
+        ld bc,COL - SCR
         add hl,bc
         ld a,(hl)
         and 15
@@ -530,6 +535,8 @@ dirty_hl:
         inc hl
 .pst:   ld (hl),a
         jp .pop
+.pn2:   pop hl
+        jr .ok1
 .ok1:   ld a,(anim_pal)         ; palette animated cells: their colour writes need no redraw
         or a
         jr z,.ok2
