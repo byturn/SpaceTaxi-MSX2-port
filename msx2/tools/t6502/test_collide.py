@@ -108,6 +108,7 @@ def run_z80(c64, spr_set):
     for k in range(2048): mem[CHR + k] = c64[0x2800 + k]
     mem[eq['spr_set']] = spr_set
     mem[eq['coll_valid']] = 0
+    mem[eq['cv_sbm']] = 0xFF
     res = []
     for name in ('hw_rd_collide_ss', 'hw_rd_collide_sb'):
         z.sp = 0xF2F0

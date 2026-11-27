@@ -1258,6 +1258,15 @@ load_level:
         xor a
         ld (anim_pal),a
         ld a,e
+        ld c,1                  ; background collision: the taxi only, except in levels F and P whose hooks look at every sprite bit
+        cp 5
+        jr z,.sball
+        cp 15
+        jr nz,.sbset
+.sball: ld c,0xFF
+.sbset: ld a,c
+        ld (cv_sbm),a
+        ld a,e
         ld c,0                  ; page mode levels: TELEPORTS ($67, 4 frames per cycle) and ELECTROIDS (conveyor $7C, 8 steps per cycle)
         cp 22
         jr nz,.nw

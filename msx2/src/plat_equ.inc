@@ -129,3 +129,4 @@ anim_pal        equ 0xC1D5              ; 1 = the animated glyph's cells take th
 pal_cnt         equ 0xC1D6              ; frames since the last palette step
 pal_phase       equ 0xC1D7              ; rainbow phase 0..7
 ANIMMAP         equ 0xF200              ; 125 bytes: 1 bit per cell = the cell already shows the animated glyph in all 3 pages (palette animated levels)
+cv_sbm          equ 0xC1D8              ; sprites whose background collision is computed (bit 0 = the taxi: all the engine looks at; levels F and P also read the other bits)
