@@ -148,6 +148,10 @@ def build_sprites():
                         pl[k + 2][32 + r] = pl[k][32 + r]
             kind = 0x8F
         ptr[p] = add(0x03, top, pl[:2]) if empty(pl[2]) and empty(pl[3]) else add(kind, top, pl)
+    star = bytearray(48)                # $DA: the level intro star (plus, 5x3 dots in a 24x21 hires sprite, rows 8-10) -> 1 plane, yellow
+    for r, (lo, hi) in enumerate(((0x00, 0xC0), (0x01, 0xE0), (0x00, 0xC0))):
+        star[r], star[16 + r], star[32 + r] = lo, hi, 0x01
+    ptr[0xDA] = add(0x01, 10 - 2, [bytes(star)])
     names = []
     for ln in open(os.path.join(ROOT, 'art', 'hazards.txt'), encoding='utf-8'):
         if ln.startswith('['): names.append(ln[1:ln.index(']')])
