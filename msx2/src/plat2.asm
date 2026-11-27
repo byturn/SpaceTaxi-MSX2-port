@@ -104,7 +104,9 @@ vdp_waddr:                      ; HL = VRAM address (bits 14-0; A16..A14 are R#1
 frame_sync:                     ; wait for the next vblank, then bring the screen up to date
 .w:     ld a,(last_frame)
         ld b,a
-.wl:    halt
+.wl:    ei                      ; interrupts are only allowed while waiting: the ISR reads the VDP status, which would reset the address latch in the middle of a VRAM write
+        halt
+        di
         ld a,(frames)
         cp b
         jr z,.wl
@@ -246,6 +248,13 @@ flush_dirty:
 ; ------------------------------------------------------------------------------------------------ charset
 ; chr_init: CHR <- charset file from the data bank (C64 8x8 rows), CH6 <- the 6x8 resampled glyphs
 chr_init:
+        ld hl,CCACHE            ; empty conversion cache (all zero = blank glyph -> blank glyph)
+        ld de,CCACHE + 1
+        ld bc,111
+        ld (hl),0
+        ldir
+        xor a
+        ld (cc_next),a
         ld a,BANK_DATA0
         ld hl,DATA_DIR + DIR_CHR * 4
         ld de,tmp0
@@ -573,11 +582,39 @@ do_merge:                       ; A = i: gink[i] |= gink[i+1], the rest moves do
         ldir
         ret
 
-; chr_update: rebuild the 6x8 glyphs flagged in CHRFLAG and redraw the cells that show them
+; chr_update: rebuild the flagged 6x8 glyphs, then queue the cells showing any of them with ONE pass over the screen
 chr_cur         equ tmp0 + 8
 chr_update:
         xor a
         ld (chr_any),a
+        ld (chr_found),a
+        ld a,(chr_ovf)
+        or a
+        jr nz,.full
+        ld a,(chr_n)            ; the flagged glyphs are in CHRLIST
+        or a
+        ret z
+        ld (chr_found),a
+        ld a,(CHRLIST)
+        ld (chr_one),a
+        xor a
+        ld (chr_li),a
+.lp:    ld a,(chr_li)
+        ld e,a
+        ld d,0
+        ld hl,CHRLIST
+        add hl,de
+        ld a,(hl)
+        ld (chr_cur),a
+        call chr_conv_one
+        ld a,(chr_li)
+        inc a
+        ld (chr_li),a
+        ld hl,chr_n
+        cp (hl)
+        jr nz,.lp
+        jr .scan
+.full:  xor a                   ; more than 15 glyphs changed: look at all the flags
         ld (chr_cur),a
 .g:     ld a,(chr_cur)
         ld l,a
@@ -585,7 +622,85 @@ chr_update:
         ld a,(hl)
         or a
         jr z,.next
+        ld a,(chr_found)
+        or a
+        jr nz,.nf
+        ld a,(chr_cur)
+        ld (chr_one),a
+.nf:    ld a,(chr_found)
+        inc a
+        ld (chr_found),a
+        call chr_conv_one
+.next:  ld a,(chr_cur)
+        inc a
+        ld (chr_cur),a
+        jr nz,.g
+        ld a,(chr_found)
+        or a
+        jr nz,.scan
+        jr .fin
+.scan:  ld hl,SCR               ; queue the cells showing the glyphs with ONE pass over the screen
+        ld bc,1000
+        ld a,(chr_found)
+        cp 1
+        jr nz,.many
+        ld a,(chr_one)          ; the usual case: one glyph (an animation): look for it with CPIR
+.cp:    cpir
+        jr nz,.fin
+        push bc
+        push hl
+        dec hl
+        call dirty_hl
+        pop hl
+        pop bc
+        ld a,b
+        or c
+        jr z,.fin
+        ld a,(chr_one)
+        jr .cp
+.many:  ld d,CHRFLAG >> 8
+.s:     ld e,(hl)
+        ld a,(de)
+        or a
+        jr z,.sn
+        push bc
+        push de
+        push hl
+        call dirty_hl
+        pop hl
+        pop de
+        pop bc
+.sn:    inc hl
+        dec bc
+        ld a,b
+        or c
+        jr nz,.s
+.fin:   ld a,(chr_ovf)          ; forget the flags
+        or a
+        jr nz,.clr256
+        ld a,(chr_n)
+        or a
+        jr z,.done
+        ld b,a
+        ld hl,CHRLIST
+        ld d,CHRFLAG >> 8
+.cl:    ld e,(hl)
+        xor a
+        ld (de),a
+        inc hl
+        djnz .cl
+        jr .done
+.clr256: ld hl,CHRFLAG
+        ld de,CHRFLAG + 1
+        ld bc,255
         ld (hl),0
+        ldir
+.done:  xor a
+        ld (chr_n),a
+        ld (chr_ovf),a
+        ret
+
+chr_conv_one:                   ; convert glyph chr_cur
         ld a,(chr_cur)          ; DE = glyph * 8
         ld l,a
         ld h,0
@@ -600,30 +715,58 @@ chr_update:
         add hl,de
         ex de,hl
         pop hl
-        call conv_glyph
-        ld a,(chr_cur)          ; queue the cells that show this glyph
-        ld e,a
-        ld hl,SCR
-        ld bc,1000
-.s:     ld a,(hl)
-        cp e
-        jr nz,.sn
-        push bc
-        push de
-        push hl
-        call dirty_hl
-        pop hl
+        jp conv_cached
+
+; conv_cached: HL = source glyph (8 rows), DE = destination: conv_glyph with a small cache of recent conversions (animated glyphs alternate between a few shapes)
+conv_cached:
+        ld (cc_src),hl
+        ld (cc_dst),de
+        ld ix,CCACHE
+        ld b,7
+.l:     ld hl,(cc_src)
+        push ix
         pop de
-        pop bc
-.sn:    inc hl
-        dec bc
-        ld a,b
-        or c
-        jr nz,.s
-.next:  ld a,(chr_cur)
+        ld c,8
+.c:     ld a,(de)
+        cp (hl)
+        jr nz,.n
+        inc de
+        inc hl
+        dec c
+        jr nz,.c
+        ex de,hl                ; hit: DE was left on the cached result
+        ld de,(cc_dst)
+        ld bc,8
+        ldir
+        ret
+.n:     ld de,16
+        add ix,de
+        djnz .l
+        ld hl,(cc_src)          ; miss: convert and remember
+        ld de,(cc_dst)
+        call conv_glyph
+        ld a,(cc_next)
+        ld ix,CCACHE
+        ld de,16
+        or a
+.m:     jr z,.mi
+        add ix,de
+        dec a
+        jr .m
+.mi:    ld hl,(cc_src)
+        push ix
+        pop de
+        ld bc,8
+        ldir
+        ld hl,(cc_dst)
+        ld bc,8
+        ldir
+        ld a,(cc_next)
         inc a
-        ld (chr_cur),a
-        jr nz,.g
+        cp 7
+        jr c,.nw
+        xor a
+.nw:    ld (cc_next),a
         ret
 
 ; ------------------------------------------------------------------------------------------------ loader

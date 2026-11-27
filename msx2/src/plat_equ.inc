@@ -91,3 +91,16 @@ CURN            equ SPRRAM + 0xD9       ; number of planes of the record being h
 SBASE           equ SPRRAM + 0xE0       ; 8 bytes: first plane each slot was uploaded to
 XPAIR           equ SPRRAM + 0xDA       ; 1 = second plane pair of the current record is placed 16 dots to the right
 PHI             equ SPRRAM + 0xDB       ; lowest plane taken by single plane records (they are handed out downwards from 32)
+chr_found       equ PV + 0x84           ; chr_update: number of flagged glyphs
+chr_one         equ PV + 0x85           ; ... and the first one
+cc_next         equ PV + 0x86           ; conversion cache: next entry to replace
+cc_src          equ PV + 0x88           ; word
+cc_dst          equ PV + 0x8A           ; word
+CCACHE          equ DIRTYMAP + 0x80     ; 7 entries x (6x... source 8 bytes + result 8 bytes) of recent glyph conversions
+cv_blk          equ PV + 0xE8           ; 0 = the space glyph is blank (blank cells are skipped by cv_bg)
+cv_band         equ PV + 0xE9           ; cell row last examined for the current sprite (0FFh = none)
+cv_bnb          equ PV + 0xEA           ; ... 1 = something to test there
+chr_n           equ PV + 0xEB           ; number of glyphs in CHRLIST
+chr_ovf         equ PV + 0xEC           ; 1 = more glyphs than CHRLIST holds, look at all the CHRFLAGs
+chr_li          equ PV + 0xED
+CHRLIST         equ DIRTYMAP + 0xF0     ; 15 glyph numbers changed since the last frame sync

@@ -98,8 +98,7 @@ boot:
         call set_bank2
         ld bc,0                 ; invariant of the translated code: B = D = 0 (X lives in C, Y in E)
         ld de,0
-        ei
-        jp ENG_ENTRY            ; jp l_4000
+        jp ENG_ENTRY            ; interrupts stay disabled except while frame_sync waits            ; jp l_4000
 
 isr_hook:                       ; H.KEYI: the BIOS has saved the registers; read (and clear) the VDP status, count the frame
         push af
@@ -356,6 +355,34 @@ mapp:
         pop af
         ret
 
+; chr_flag: HL = CHRFLAG entry of a glyph: flag it and put it in CHRLIST (preserves HL, DE)
+chr_flag:
+        ld a,(hl)
+        or a
+        ret nz
+        ld (hl),1
+        push de
+        push hl
+        ld a,(chr_n)
+        cp 15
+        jr nc,.ov
+        ld e,a
+        ld d,0
+        ld a,l
+        ld hl,CHRLIST
+        add hl,de
+        ld (hl),a
+        ld hl,chr_n
+        inc (hl)
+        pop hl
+        pop de
+        ret
+.ov:    ld a,1
+        ld (chr_ovf),a
+        pop hl
+        pop de
+        ret
+
 ; chr_mark: HL = Z80 address inside CHR that was written: the 6x8 glyph is rebuilt at the next frame sync.  Preserves everything.
 chr_mark:
         push af
@@ -370,7 +397,7 @@ chr_mark:
         srl h
         rr l                    ; L = glyph (offset / 8)
         ld h,CHRFLAG >> 8
-        ld (hl),1
+        call chr_flag
         ld a,1
         ld (chr_any),a
         pop de
@@ -456,7 +483,7 @@ dirty_hl:
         srl h
         rr l                    ; L = glyph = offset / 8
         ld h,CHRFLAG >> 8
-        ld (hl),1
+        call chr_flag
         ld a,1
         ld (chr_any),a
         pop hl

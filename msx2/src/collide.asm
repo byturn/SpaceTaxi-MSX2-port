@@ -199,6 +199,13 @@ cv_getrow_to:                   ; HL = destination
 cv_bg:
         xor a
         ld (coll_sb),a
+        ld hl,CHR + 0x20 * 8    ; is the space glyph really blank? then cells showing it can be skipped without looking at the sprite rows
+        ld b,8
+        xor a
+.bl:    or (hl)
+        inc hl
+        djnz .bl
+        ld (cv_blk),a           ; 0 = space is blank
         ld ix,CVT
         ld a,1
         ld (cv_i),a             ; current slot bit
@@ -207,6 +214,8 @@ cv_bg:
         jp z,.next
         xor a
         ld (cv_r),a
+        dec a
+        ld (cv_band),a
 .r:     ld l,(ix+3)             ; screen line of the sprite row
         ld h,(ix+4)
         ld a,(cv_r)
@@ -222,6 +231,21 @@ cv_bg:
         cp 200
         jp nc,.nr
         ld (cv_yy),a
+        rrca                    ; cell row of this line: skip the whole row when every cell under the sprite is blank
+        rrca
+        rrca
+        and 0x1F
+        ld b,a
+        ld a,(cv_band)
+        cp b
+        jr z,.sb
+        ld a,b
+        ld (cv_band),a
+        call cv_bandchk
+        ld (cv_bnb),a
+.sb:    ld a,(cv_bnb)
+        or a
+        jp z,.nr
         ld a,(cv_r)
         call cv_getrow
         ld hl,rowA              ; empty row?
@@ -322,6 +346,55 @@ cv_bg:
         add a,a
         ld (cv_i),a
         jp nz,.s
+        ret
+
+; cv_bandchk: IX = sprite, cv_band = cell row -> A = 1 when one of the 4 cells under the sprite may collide, 0 when all are blank spaces
+cv_bandchk:
+        ld a,(cv_blk)
+        or a
+        jr nz,.yes
+        ld a,(cv_band)
+        ld l,a
+        ld h,0
+        ld d,h
+        ld e,l
+        add hl,hl
+        add hl,hl
+        add hl,de
+        add hl,hl
+        add hl,hl
+        add hl,hl               ; * 40
+        ld de,SCR
+        add hl,de
+        ex de,hl                ; DE = first cell of the row
+        ld l,(ix+1)
+        ld h,(ix+2)
+        sra h
+        rr l
+        sra h
+        rr l
+        sra h
+        rr l                    ; HL = first cell column (signed)
+        ld b,4
+.c:     bit 7,h
+        jr nz,.nx
+        ld a,h
+        or a
+        jr nz,.nx
+        ld a,l
+        cp 40
+        jr nc,.nx
+        push hl
+        add hl,de
+        ld a,(hl)
+        pop hl
+        cp 0x20
+        jr nz,.yes
+.nx:    inc hl
+        djnz .c
+        xor a
+        ret
+.yes:   ld a,1
         ret
 
 ; ---- cv_ss: sprite-sprite collision bits -> coll_ss
