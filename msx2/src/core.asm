@@ -486,7 +486,7 @@ dirty_hl:
         ld a,h
         sub SCR >> 8
         cp 8
-        jr nc,.out
+        jp nc,.out
         push hl
         push bc
         push de
@@ -499,8 +499,38 @@ dirty_hl:
         jr c,.ok
         ld a,l
         cp 0xE8
-        jr nc,.pop              ; >= 1000: sprite pointer area etc.
-.ok:    ld a,(anim_pal)         ; palette animated cells: their colour writes need no redraw
+        jp nc,.pop              ; >= 1000: sprite pointer area etc.
+.ok:    ld a,d                  ; the blinking indicators of the status panel (cells 10, 11 of rows 23 and 24, colour RAM): sprites switched on and off
+        cp 4
+        jr c,.ok1
+        ld a,h
+        cp 3
+        jr nz,.ok1
+        ld a,l
+        sub 0xA2
+        ld e,0
+        cp 2
+        jr c,.pnl
+        sub 0x28
+        inc e
+        cp 2
+        jr nc,.ok1
+.pnl:   push hl
+        ld bc,COL
+        add hl,bc
+        ld a,(hl)
+        and 15
+        pop hl
+        cp 11                   ; dark grey = off
+        jr nz,.pset
+        xor a
+.pset:  ld hl,pnl_top          ; the C64 colour of the lit state (0 = off)
+        bit 0,e
+        jr z,.pst
+        inc hl
+.pst:   ld (hl),a
+        jp .pop
+.ok1:   ld a,(anim_pal)         ; palette animated cells: their colour writes need no redraw
         or a
         jr z,.ok2
         ld a,d
@@ -729,6 +759,7 @@ core_end:
         include "maptab.inc"
         include "embinit.inc"
         include "collmap.inc"
+
         ASSERT $ <= 0x7F00
 
         org 0x7F00

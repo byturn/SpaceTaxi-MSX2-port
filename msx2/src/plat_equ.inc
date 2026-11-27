@@ -130,3 +130,10 @@ pal_cnt         equ 0xC1D6              ; frames since the last palette step
 pal_phase       equ 0xC1D7              ; rainbow phase 0..7
 ANIMMAP         equ 0xF200              ; 125 bytes: 1 bit per cell = the cell already shows the animated glyph in all 3 pages (palette animated levels)
 cv_sbm          equ 0xC1D8              ; sprites whose background collision is computed (bit 0 = the taxi: all the engine looks at; levels F and P also read the other bits)
+pnl_top         equ 0xC1D9              ; blinking panel indicator (cells 10-11 of row 23): MSX colour of its 'on' state, 0 = off
+pnl_bot         equ 0xC1DA              ; the same for row 24 (pnl_top + 1)
+pnl_ready       equ 0xC1DB              ; 1 = PNLBUF holds the indicator pattern
+pnl_sig         equ 0xC1DC              ; 2 bytes: plane * 16 + colour last uploaded for each indicator (0FFh = none)
+PNLBUF          equ 0xC1E0              ; 32 bytes: sprite pattern of a two cell wide indicator (glyph $68 twice, 8 lines)
+PNL_X           equ 68                  ; dot x of cell column 10 (8 dot margin + 10 * 6)
+PNL_Y           equ 183                 ; sprite y of cell row 23 (line 184); row 24 is 8 lines further

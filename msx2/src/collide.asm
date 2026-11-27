@@ -217,56 +217,6 @@ cv_bg:
         ld hl,cv_sbm
         and (hl)
         jp z,.next
-        ld a,(cv_blk)           ; whole sprite first: when every cell under its 21 lines is a blank space there is nothing to test
-        or a
-        jr nz,.full
-        ld l,(ix+3)             ; first screen line of the sprite (0 if it starts above the screen)
-        ld h,(ix+4)
-        ld de,20
-        add hl,de               ; last line
-        bit 7,h
-        jp nz,.next             ; entirely above the screen
-        ld a,h
-        or a
-        ld a,199
-        jr nz,.lastok
-        ld a,l
-        cp 200
-        jr c,.lastok
-        ld a,199
-.lastok: rrca
-        rrca
-        rrca
-        and 0x1F
-        ld (cv_r),a             ; last cell row
-        ld l,(ix+3)
-        ld h,(ix+4)
-        bit 7,h
-        jr z,.fpos
-        xor a                   ; first cell row 0
-        jr .fok
-.fpos:  ld a,h
-        or a
-        jp nz,.next             ; below the screen
-        ld a,l
-        cp 200
-        jp nc,.next
-        rrca
-        rrca
-        rrca
-        and 0x1F
-.fok:   ld (cv_band),a
-.pc:    call cv_bandchk         ; A = 1: something under the sprite in this cell row
-        or a
-        jr nz,.full
-        ld a,(cv_band)
-        inc a
-        ld (cv_band),a
-        ld hl,cv_r
-        cp (hl)
-        jr c,.pc
-        jr z,.pc
-        jp .next                ; all blank
 .full:  xor a
         ld (cv_r),a
         dec a

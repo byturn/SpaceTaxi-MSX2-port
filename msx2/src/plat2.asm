@@ -156,6 +156,20 @@ draw_cell:                      ; (char, colour) -> 6x8 image: kept in the atlas
         ld a,(hl)
         and 15
         ld b,a                  ; B = colour
+        ld a,d                  ; the blinking indicator cells (10, 11 of rows 23, 24) are always drawn dark grey: a sprite lights them
+        cp 3
+        jr nz,.nf
+        ld a,e
+        cp 0xA2
+        jr z,.f11
+        cp 0xA3
+        jr z,.f11
+        cp 0xCA
+        jr z,.f11
+        cp 0xCB
+        jr nz,.nf
+.f11:   ld b,11
+.nf:
         ld hl,SCR
         add hl,de
         ld c,(hl)               ; C = char
@@ -1702,6 +1716,7 @@ update_sprites:
         ld (spr_slot),a
         jp .slot
 .passes_done:
+        call panel_sprites
         ld a,1                  ; attribute table -> VRAM
         ld b,14
         call vdp_reg
@@ -1725,6 +1740,168 @@ muse_update:
 .nomuse:
         xor a
         ld (muse_drawn),a
+        ret
+
+        ALIGN 16
+c64msx: db 0,4,3,5,6,7,2,1,8,9,10,11,12,13,14,15   ; C64 colour -> MSX palette entry (tools/mkrom.py C64_TO_MSX)
+
+; panel_sprites: the two blinking indicators of the status panel as sprites on the planes after the game's sprites (colour = pnl_top / pnl_bot, 0 = off)
+panel_sprites:
+        ld a,(pnl_ready)
+        or a
+        call z,pnl_build
+        ld d,0                  ; indicator 0 (row 23) and 1 (row 24)
+.l:     ld a,(PNEXT)
+        add a,d
+        cp 32
+        ret nc
+        ld c,a                  ; C = plane
+        ld hl,pnl_top
+        ld e,d
+        ld a,e
+        add a,l
+        ld l,a
+        ld a,(hl)               ; C64 colour of the lit state (0 = off)
+        or a
+        jr z,.next              ; off: the plane stays hidden
+        ld hl,c64msx
+        add a,l
+        ld l,a
+        ld b,(hl)               ; B = MSX palette entry
+        ld a,c                  ; sprite attribute: y, x (the pattern number is plane * 4 already)
+        add a,a
+        add a,a
+        ld l,a
+        ld h,0
+        push de
+        ld de,SATTR
+        add hl,de
+        pop de
+        ld a,d
+        add a,a
+        add a,a
+        add a,a
+        add a,PNL_Y
+        ld (hl),a
+        inc hl
+        ld (hl),PNL_X
+        ld a,c                  ; upload the pattern / colours when the plane or the colour changed
+        add a,a
+        add a,a
+        add a,a
+        add a,a
+        or b
+        ld hl,pnl_sig
+        ld e,d
+        ld a,l
+        add a,e
+        ld l,a
+        ld a,c
+        rlca
+        rlca
+        rlca
+        rlca
+        and 0xF0
+        or b
+        cp (hl)
+        jr z,.next
+        ld (hl),a
+        push de
+        call pnl_up
+        pop de
+.next:  inc d
+        ld a,d
+        cp 2
+        jr nz,.l
+        ret
+
+; pnl_up: C = plane, B = colour: pattern and line colours of the indicator -> VRAM
+pnl_up:
+        push bc
+        ld a,1
+        ld b,14
+        call vdp_reg
+        pop bc
+        ld l,c
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        push bc
+        ld de,SPR_PAT
+        add hl,de
+        call vdp_waddr
+        ld hl,PNLBUF
+        ld b,32
+        ld c,VDP_D
+        otir
+        pop bc
+        ld l,c
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        push bc
+        ld de,SPR_COL
+        add hl,de
+        call vdp_waddr
+        pop bc
+        ld c,8
+.c:     ld a,b                  ; 8 lines in the colour
+        out (VDP_D),a
+        dec c
+        jr nz,.c
+        ld c,8
+        xor a
+.z:     out (VDP_D),a
+        dec c
+        jr nz,.z
+        ret
+
+; pnl_build: PNLBUF <- 8 lines of glyph $68 twice (12 dots), left byte then right byte, lines 8..15 empty
+pnl_build:
+        ld hl,PNLBUF
+        ld de,PNLBUF + 1
+        ld bc,31
+        ld (hl),0
+        ldir
+        ld hl,CH6 + 0x68 * 8
+        ld ix,PNLBUF
+        ld b,8
+.r:     ld a,(hl)
+        inc hl
+        rrca
+        rrca
+        and 63                  ; g = the 6 dots of one cell line
+        ld c,a
+        add a,a
+        add a,a
+        ld d,a                  ; left byte = g << 2 | g >> 4
+        ld a,c
+        rrca
+        rrca
+        rrca
+        rrca
+        and 3
+        or d
+        ld (ix+0),a
+        ld a,c                  ; right byte = (g & 15) << 4
+        and 15
+        add a,a
+        add a,a
+        add a,a
+        add a,a
+        ld (ix+16),a
+        inc ix
+        djnz .r
+        ld a,1
+        ld (pnl_ready),a
+        ld a,0xFF
+        ld (pnl_sig),a
+        ld (pnl_sig + 1),a
         ret
 
 ; upload: BC = record address (bank SPR), slot = spr_slot: kind byte -> SKIND, patterns and line colours of the used planes -> VRAM, unused planes get colour 0
