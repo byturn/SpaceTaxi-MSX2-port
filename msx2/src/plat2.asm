@@ -1,0 +1,1113 @@
+; Space Taxi MSX2 - platform bank (bank 3, assembled at 8000h): display, charset, frame sync, file/level loader.
+; Registers: everything may be clobbered here (callers save BC DE HL; the translated code keeps nothing live across a platform call).
+        DEVICE NOSLOT64K
+        include "plat_equ.inc"
+        include "core_syms.inc"         ; addresses of the resident core routines (generated from core.sym by tools/mkrom.py)
+
+        org 0x8000
+        jp display_init                 ; +0
+        jp frame_sync                   ; +3
+        jp chr_init                     ; +6
+        jp load_file                    ; +9
+        jp chr_update                   ; +12
+        jp file_load                    ; +15
+
+DATA_DIR        equ 0x8000              ; in bank DATA0: file directory, 4 bytes per file: address (8000h-based), length
+DIR_CHR         equ 0
+DIR_TITLE       equ 1
+DIR_LOGO        equ 2
+DIR_INST        equ 3
+DIR_END         equ 4
+LEVEL_DIR       equ 0x8000              ; in bank LEVELS: 3 bytes per level: bank, address
+
+; ------------------------------------------------------------------------------------------------ VDP
+vdp_reg:                        ; A = value, B = register
+        out (VDP_C),a
+        ld a,b
+        or 0x80
+        out (VDP_C),a
+        ret
+
+display_init:                   ; SCREEN 5, 212 lines, 16x16 sprites, palette, cleared
+        ld a,0x06 : ld b,0 : call vdp_reg
+        ld a,0x62 : ld b,1 : call vdp_reg
+        ld a,0x1F : ld b,2 : call vdp_reg
+        ld a,0x08 : ld b,8 : call vdp_reg
+        ld a,0xEC : ld b,5 : call vdp_reg
+        xor a : ld b,11 : call vdp_reg
+        ld a,0x0F : ld b,6 : call vdp_reg
+        ld a,(pal_pal)
+        or 0x80
+        ld b,9 : call vdp_reg
+        xor a : ld b,7 : call vdp_reg
+        xor a : ld b,14 : call vdp_reg
+        xor a : ld b,18 : call vdp_reg
+        xor a : ld b,23 : call vdp_reg
+        ; palette
+        ld hl,pal_tab
+        ld b,0
+.p:     ld a,b
+        out (VDP_C),a
+        ld a,0x90
+        out (VDP_C),a
+        ld a,(hl)
+        inc hl
+        out (VDP_P),a
+        ld a,(hl)
+        inc hl
+        out (VDP_P),a
+        inc b
+        ld a,b
+        cp 16
+        jr c,.p
+        ; clear VRAM 0000h-7FFFh (page 0 incl. the sprite tables)
+        xor a
+        ld b,14 : call vdp_reg
+        ld hl,0
+        call vdp_waddr
+        ld bc,0x4000
+        xor a
+.c0:    out (VDP_D),a
+        dec bc
+        ld d,a
+        ld a,b
+        or c
+        ld a,d
+        jr nz,.c0
+        ld a,1
+        ld b,14 : call vdp_reg
+        ld hl,0
+        call vdp_waddr
+        ld bc,0x4000
+        xor a
+.c1:    out (VDP_D),a
+        dec bc
+        ld d,a
+        ld a,b
+        or c
+        ld a,d
+        jr nz,.c1
+        xor a
+        ld b,14 : call vdp_reg
+        jp sprite_init
+
+vdp_waddr:                      ; HL = VRAM address (bits 14-0; A16..A14 are R#14)
+        ld a,l
+        out (VDP_C),a
+        ld a,h
+        and 0x3F
+        or 0x40
+        out (VDP_C),a
+        ret
+
+; ------------------------------------------------------------------------------------------------ frame sync
+frame_sync:                     ; wait for the next vblank, then bring the screen up to date
+.w:     ld a,(last_frame)
+        ld b,a
+.wl:    halt
+        ld a,(frames)
+        cp b
+        jr z,.wl
+        ld (last_frame),a
+        ld a,(chr_any)
+        or a
+        call nz,chr_update
+        call flush_dirty
+        jp update_sprites
+
+; ------------------------------------------------------------------------------------------------ cell drawing
+; DE = cell offset (0..999): draw the 6x8 glyph SCR[off] in color COL[off] (4 bits per dot, black background) at the cell's VRAM address.
+draw_cell:
+        ld hl,COL
+        add hl,de
+        ld a,(hl)
+        and 15
+        add a,a
+        add a,a
+        ld ixl,a                ; color * 4: index into PAIRTAB
+        ld hl,SCR
+        add hl,de
+        ld l,(hl)               ; char
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        push de
+        ld de,CH6
+        add hl,de               ; HL = glyph rows
+        ex de,hl                ; DE = glyph pointer
+        pop hl                  ; HL = cell offset
+        push de
+        add hl,hl
+        ld bc,celltab
+        add hl,bc
+        ld c,(hl)
+        inc hl
+        ld b,(hl)               ; BC = VRAM address of the cell's first byte
+        pop de
+        ld a,b                  ; R#14 = A16..A14 of the address (cells never straddle 4000h)
+        rlca
+        rlca
+        and 3
+        out (VDP_C),a
+        ld a,0x8E
+        out (VDP_C),a
+        ld iyl,8                ; rows
+.row:   ld a,c
+        out (VDP_C),a
+        ld a,b
+        and 0x3F
+        or 0x40
+        out (VDP_C),a
+        ld a,(de)
+        inc de
+        ld ixh,a
+        rlca
+        rlca
+        and 3
+        add a,ixl
+        ld l,a
+        ld h,PAIRTAB >> 8
+        ld a,(hl)
+        out (VDP_D),a
+        ld a,ixh
+        rrca
+        rrca
+        rrca
+        rrca
+        and 3
+        add a,ixl
+        ld l,a
+        ld a,(hl)
+        out (VDP_D),a
+        ld a,ixh
+        rrca
+        rrca
+        and 3
+        add a,ixl
+        ld l,a
+        ld a,(hl)
+        out (VDP_D),a
+        ld a,c                  ; next line: +128
+        add a,0x80
+        ld c,a
+        jr nc,.nx
+        inc b
+.nx:    dec iyl
+        jr nz,.row
+        ret
+
+flush_dirty:
+        ld a,(dq_full)
+        or a
+        jr nz,.full
+        ld a,(dq_n)
+        or a
+        ret z
+        ld b,a
+        ld hl,DQ
+.q:     ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        push bc
+        push hl
+        call draw_cell
+        pop hl
+        pop bc
+        djnz .q
+        jr .done
+.full:  ld de,0
+.f:     push de
+        call draw_cell
+        pop de
+        inc de
+        ld a,d
+        cp 3
+        jr c,.f
+        ld a,e
+        cp 0xE8
+        jr c,.f
+.done:  xor a
+        ld (muse_drawn),a       ; cells were redrawn: the logo bitmap (if shown) may be damaged, draw it again
+        ld hl,DIRTYMAP
+        ld de,DIRTYMAP + 1
+        ld bc,127
+        ld (hl),0
+        ldir
+        xor a
+        ld (dq_n),a
+        ld (dq_full),a
+        ret
+
+; ------------------------------------------------------------------------------------------------ charset
+; chr_init: CHR <- charset file from the data bank (C64 8x8 rows), CH6 <- the 6x8 resampled glyphs
+chr_init:
+        ld a,BANK_DATA0
+        ld hl,DATA_DIR + DIR_CHR * 4
+        ld de,tmp0
+        ld bc,4
+        call bank_ldir
+        ld hl,(tmp0)            ; file address
+        ld bc,(tmp0 + 2)        ; length (2048)
+        ld de,CHR
+        ld a,BANK_DATA0
+        call bank_ldir
+        ld hl,CHR
+        ld de,CH6
+        ld b,0                  ; 256 glyphs
+.cg:    push bc
+        push hl
+        push de
+        call conv_glyph
+        pop de
+        pop hl
+        ld bc,8
+        add hl,bc
+        ex de,hl
+        add hl,bc
+        ex de,hl
+        pop bc
+        djnz .cg
+        ld a,1
+        ld (dq_full),a          ; the first frame sync draws everything
+        ret
+
+; ---- conv_glyph: HL = 8 C64 rows, DE = 8 rows of 6 dots (bits 7-2).  Same algorithm as tools/glyph6.py (see there for the rules).  Clobbers everything.
+conv_glyph:
+        push de
+        push hl
+        ld hl,gcols             ; transpose: gcols[c] bit r = row r bit (7-c)
+        ld de,gcols + 1
+        ld bc,7
+        ld (hl),0
+        ldir
+        pop hl
+        push hl
+        ld d,1
+        ld e,8
+.tr:    ld a,(hl)
+        inc hl
+        ld c,a
+        ld ix,gcols
+        ld b,8
+.tc:    rl c
+        jr nc,.tn
+        ld a,(ix+0)
+        or d
+        ld (ix+0),a
+.tn:    inc ix
+        djnz .tc
+        sla d
+        dec e
+        jr nz,.tr
+        pop hl                  ; source rows
+        ld a,(gcols)
+        or a
+        jr z,.text
+        pop de                  ; graphic glyph (ink in column 0): area resample per row
+        ld b,8
+.gr:    ld a,(hl)
+        inc hl
+        push hl
+        ld h,RESAMP >> 8
+        ld l,a
+        ld a,(hl)
+        pop hl
+        ld (de),a
+        inc de
+        djnz .gr
+        ret
+.text:  ld hl,gcols             ; first ink column
+        ld b,0
+.fl:    ld a,(hl)
+        or a
+        jr nz,.fo
+        inc hl
+        inc b
+        ld a,b
+        cp 8
+        jr c,.fl
+        pop de                  ; empty glyph
+        ld b,8
+        xor a
+.ez:    ld (de),a
+        inc de
+        djnz .ez
+        ret
+.fo:    ld c,b                  ; C = first column
+        ld hl,gcols + 7         ; last ink column
+        ld b,7
+.ll:    ld a,(hl)
+        or a
+        jr nz,.lo
+        dec hl
+        dec b
+        jr .ll
+.lo:    ld a,b
+        sub c
+        inc a
+        ld (gw),a               ; width
+        ld e,c
+        ld d,0
+        ld hl,gcols
+        add hl,de
+        ld de,gink
+        ld c,a
+        ld b,0
+        ldir                    ; gink = ink columns
+.mg:    ld a,(gw)
+        cp 5
+        jr z,.placed
+        jr c,.lt5
+        call best_merge         ; width > 5: merge the cheapest pair, nearest the centre
+        jr .dom
+.lt5:   cp 4
+        jr nz,.placed
+        ld hl,gink + 1          ; 4 wide with a 2-dot stem (I, 1): merge the middle pair
+        ld a,(hl)
+        inc hl
+        cp (hl)
+        jr nz,.placed
+        call popcount
+        cp 6
+        jr c,.placed
+        ld a,1
+.dom:   call do_merge           ; A = index of the left column of the pair
+        jr .mg
+.placed:
+        ld hl,gdc               ; destination columns
+        ld de,gdc + 1
+        ld bc,5
+        ld (hl),0
+        ldir
+        ld a,(gw)
+        cp 5
+        ld e,0
+        jr z,.off
+        ld e,a                  ; offset = (6 - w) / 2
+        ld a,6
+        sub e
+        srl a
+        ld e,a
+.off:   ld d,0
+        ld hl,gdc
+        add hl,de
+        ex de,hl
+        ld hl,gink
+        ld a,(gw)
+        ld c,a
+        ld b,0
+        ldir
+        pop de                  ; destination rows
+        ld b,8
+.rw:    ld ix,gdc
+        ld c,0
+        push bc
+        ld b,6
+.rc:    srl (ix+0)
+        rl c
+        inc ix
+        djnz .rc
+        sla c
+        sla c
+        ld a,c
+        pop bc
+        ld (de),a
+        inc de
+        djnz .rw
+        ret
+
+popcount:                       ; A = bits set in A (clobbers B C)
+        ld b,8
+        ld c,0
+.l:     rrca
+        jr nc,.n
+        inc c
+.n:     djnz .l
+        ld a,c
+        ret
+
+best_merge:                     ; returns A = index i of the pair (i, i+1) with the lowest cost: popcount(xor) * 16 + |2i+1-(w-1)|, first one wins
+        ld a,0xFF
+        ld (gbest),a
+        xor a
+        ld (gbesti),a
+        ld d,0                  ; i
+.bl:    ld hl,gink
+        ld e,d
+        push de
+        ld e,d
+        ld d,0
+        add hl,de
+        pop de
+        ld a,(hl)
+        inc hl
+        xor (hl)
+        call popcount
+        add a,a
+        add a,a
+        add a,a
+        add a,a                 ; * 16
+        ld c,a
+        ld a,d                  ; |2i+1-(w-1)|
+        add a,a
+        inc a
+        ld b,a
+        ld a,(gw)
+        dec a
+        ld e,a
+        ld a,b
+        sub e
+        jr nc,.ab
+        neg
+.ab:    add a,c
+        ld hl,gbest
+        cp (hl)
+        jr nc,.nb
+        ld (hl),a
+        ld a,d
+        ld (gbesti),a
+.nb:    inc d
+        ld a,(gw)
+        dec a
+        cp d
+        jr nz,.bl
+        ld a,(gbesti)
+        ret
+
+do_merge:                       ; A = i: gink[i] |= gink[i+1], the rest moves down, width - 1
+        ld e,a
+        ld d,0
+        ld hl,gink
+        add hl,de
+        ld a,(hl)
+        inc hl
+        or (hl)
+        dec hl
+        ld (hl),a
+        inc hl                  ; HL -> gink[i+1]
+        ld a,(gw)
+        dec a                   ; new width
+        ld (gw),a
+        sub e                   ; entries to move down: new width - i - 1  = (w-1) - i - ... (gink[i+2..w-1])
+        dec a
+        ret z
+        ret c
+        ld c,a
+        ld b,0
+        push hl
+        pop de                  ; DE = gink[i+1]
+        inc hl                  ; HL = gink[i+2]
+        ldir
+        ret
+
+; chr_update: rebuild the 6x8 glyphs flagged in CHRFLAG and redraw the cells that show them
+chr_cur         equ tmp0 + 8
+chr_update:
+        xor a
+        ld (chr_any),a
+        ld (chr_cur),a
+.g:     ld a,(chr_cur)
+        ld l,a
+        ld h,CHRFLAG >> 8
+        ld a,(hl)
+        or a
+        jr z,.next
+        ld (hl),0
+        ld a,(chr_cur)          ; DE = glyph * 8
+        ld l,a
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ex de,hl
+        ld hl,CHR
+        add hl,de
+        push hl
+        ld hl,CH6
+        add hl,de
+        ex de,hl
+        pop hl
+        call conv_glyph
+        ld a,(chr_cur)          ; queue the cells that show this glyph
+        ld e,a
+        ld hl,SCR
+        ld bc,1000
+.s:     ld a,(hl)
+        cp e
+        jr nz,.sn
+        push bc
+        push de
+        push hl
+        call dirty_hl
+        pop hl
+        pop de
+        pop bc
+.sn:    inc hl
+        dec bc
+        ld a,b
+        or c
+        jr nz,.s
+.next:  ld a,(chr_cur)
+        inc a
+        ld (chr_cur),a
+        jr nz,.g
+        ret
+
+; ------------------------------------------------------------------------------------------------ loader
+; k_load handler: the engine asks for files by name (k_setnam).  Level modules go to SCR / COL / LVP, the lazily mapped resources need nothing here.
+load_file:
+        ld hl,(name_ptr)
+        ld a,(name_len)
+        ld b,a
+        ld de,tmp0
+        ld c,0
+.cp:    ld a,b
+        or a
+        jr z,.cd
+        push bc
+        push de
+        call mapp               ; the name lives in the ROM image or in an EMB cell
+        pop de
+        pop bc
+        ld a,(hl)
+        ld (de),a
+        inc de
+        ld hl,(name_ptr)
+        inc hl
+        ld (name_ptr),hl
+        dec b
+        jr .cp
+.cd:    ; tmp0 = file name (up to 10 chars)
+        ld hl,tmp0
+        ld a,(hl)
+        cp 'S'
+        jr z,.spr
+        cp 'T'
+        jr nz,.other
+        ld de,s_mod
+        ld b,9
+        push hl
+.m:     ld a,(de)
+        cp (hl)
+        jr nz,.nm
+        inc de
+        inc hl
+        djnz .m
+        ld a,(hl)               ; level letter
+        pop hl
+        sub 'A'
+        jp load_level
+.nm:    pop hl
+.other: xor a
+        ret
+.spr:   ld de,s_spr             ; "SPRITES/x": the level sprite set (hazards) for the pointers $80+
+        ld b,8
+        push hl
+.sm:    ld a,(de)
+        cp (hl)
+        jr nz,.sn
+        inc de
+        inc hl
+        djnz .sm
+        ld a,(hl)
+        pop hl
+        ld hl,spr_sets
+        ld b,10
+        ld c,1
+.sf:    cp (hl)
+        jr z,.sfound
+        inc hl
+        inc c
+        djnz .sf
+        ld c,0
+.sfound:
+        ld a,c
+        ld (spr_set),a
+        ld hl,SKEY              ; force the slots to reload their frames
+        ld de,SKEY + 1
+        ld bc,15
+        ld (hl),0
+        ldir
+        xor a
+        ret
+.sn:    pop hl
+        jr .other
+s_spr:  db "SPRITES/"
+s_mod:  db "TAXI/MOD/"
+
+; load_level: A = level index 0..24: decompress screen codes -> SCR, color dump -> COL, params + hook module block -> LVP
+load_level:
+        cp 25
+        ret nc
+        ld (curlevel),a
+        ld e,a
+        ld d,0
+        ld l,a
+        ld h,0
+        add hl,hl
+        add hl,de               ; HL = 3 * level
+        ld de,LEVEL_DIR
+        add hl,de
+        ld de,tmp0
+        ld bc,3
+        ld a,BANK_LEVELS
+        call bank_ldir
+        ld a,(tmp0)             ; bank
+        ld hl,(tmp0 + 1)        ; stream address
+        ld de,FBUF              ; the engine copies the level from C64 $7530.. (= FBUF, see maptab) to the screen itself
+        call rle_decode
+        ld a,(tmp0)
+        ld de,FBUF + 1000
+        call rle_decode
+        ld a,(tmp0)
+        ld de,LVP
+        call rle_decode
+        ; hook routine addresses: HOOKS bank table (2 bytes per level -> 6 words)
+        ld a,(curlevel)
+        ld l,a
+        ld h,0
+        add hl,hl
+        ld de,0x8000            ; HOOKTAB
+        add hl,de
+        ld de,tmp0
+        ld bc,2
+        ld a,BANK_HOOKS
+        call bank_ldir
+        ld hl,(tmp0)
+        ld de,hookram
+        ld bc,12
+        ld a,BANK_HOOKS
+        call bank_ldir
+        ld a,0xFF
+        ld (fbuf_id),a          ; FBUF holds a level now: the title / logo must be reloaded when they are needed again
+        xor a
+        ret
+
+; file_load: A = file id (1 title, 2 logo): copy the resource into FBUF (the C64 address range of the file is mapped onto FBUF by mapp)
+file_load:
+        ld c,a
+        ld l,a
+        ld h,0
+        add hl,hl
+        add hl,hl
+        ld de,DATA_DIR
+        add hl,de               ; directory entry of the file (index = id)
+        ld de,tmp0
+        push bc
+        ld bc,4
+        ld a,BANK_DATA0
+        call bank_ldir
+        pop bc
+        ld hl,(tmp0 + 2)
+        push hl                 ; length
+        ld hl,(tmp0)            ; source
+        ld de,FBUF
+        ld a,c
+        cp 1
+        jr nz,.go
+        ld de,FBUF + 0x24       ; the title file loads at C64 $9024
+.go:    pop bc
+        ld a,BANK_DATA0
+        jp bank_ldir
+
+; ------------------------------------------------------------------------------------------------ hardware sprites
+; Every C64 sprite slot owns 4 hardware planes (4*slot .. 4*slot+3): the record kind says which are used (OR pairs for 3-colour art, stacked planes for tall art).
+; Frames come from bank SPR (ptrmap / hazmap map the C64 sprite pointer to a record); a slot reloads its pattern / colour data only when its record changes.
+SPR_PAT         equ 0x7800 - 0x4000     ; VRAM addresses with R#14 = 1
+SPR_COL         equ 0x7400 - 0x4000
+SPR_ATTR        equ 0x7600 - 0x4000
+cur_kind        equ tmp0 + 12
+rec_addr        equ tmp0 + 10
+vram_tmp        equ tmp0 + 14
+
+sprite_init:
+        ld hl,SPRRAM
+        ld de,SPRRAM + 1
+        ld bc,0xFF
+        ld (hl),0
+        ldir
+        ld hl,SATTR
+        ld b,32
+        ld c,0                  ; pattern number = plane * 4
+.i:     ld (hl),0xD9            ; y = 217: below the 212 lines (216 would end the sprite list)
+        inc hl
+        ld (hl),0
+        inc hl
+        ld (hl),c
+        inc hl
+        ld (hl),0
+        inc hl
+        ld a,c
+        add a,4
+        ld c,a
+        djnz .i
+        xor a
+        ld (spr_set),a
+        ld (muse_drawn),a
+        ret
+
+update_sprites:
+        xor a
+        ld (muse_want),a
+        ld (spr_slot),a
+.slot:  ld a,(spr_slot)
+        ld c,a
+        ld a,(VIC + 0x15)       ; sprite enable bit of this slot?
+        ld b,c
+        inc b
+.sh:    rrca
+        djnz .sh
+        jp nc,.off
+        ld hl,SCR + 0x3F8       ; sprite pointer
+        ld e,c
+        ld d,0
+        add hl,de
+        ld a,(hl)
+        cp 0xDB                 ; MUSE letters: drawn into the background, no sprite
+        jp z,.muse
+        cp 0xDE
+        jp z,.muse
+        cp 0xDF
+        jp z,.muse
+        cp 0xE0
+        jp z,.muse
+        cp 0xE1
+        jp z,.muse
+        cp 0x80
+        jr c,.norm
+        cp 0x90
+        jr nc,.norm
+        sub 0x80                ; hazard pointer: frame index in the level's set
+        ld e,a
+        ld a,(spr_set)
+        or a
+        jp z,.off
+        dec a
+        add a,a
+        add a,a
+        add a,a
+        add a,a
+        add a,e
+        ld l,a
+        ld h,0
+        add hl,hl
+        ld de,hazmap
+        add hl,de
+        jr .rec
+.norm:  ld l,a
+        ld h,0
+        add hl,hl
+        ld de,ptrmap
+        add hl,de
+.rec:   ld e,(hl)
+        inc hl
+        ld d,(hl)               ; DE = record address in bank SPR
+        ld a,d
+        or e
+        jp z,.off
+        ld (rec_addr),de
+        ld a,(spr_slot)
+        add a,a
+        ld c,a
+        ld b,0
+        ld hl,SKEY
+        add hl,bc
+        ld bc,(rec_addr)
+        ld a,(hl)
+        cp c
+        jr nz,.upl
+        inc hl
+        ld a,(hl)
+        cp b
+        jr z,.pos
+        dec hl
+.upl:   ld (hl),c
+        inc hl
+        ld (hl),b
+        call upload             ; BC = record address, slot = spr_slot
+.pos:   ld a,(spr_slot)         ; X (9 bits) and Y of the slot
+        add a,a
+        ld e,a
+        ld d,0
+        ld hl,VIC
+        add hl,de
+        ld c,(hl)
+        inc hl
+        ld b,(hl)               ; C = X low, B = Y
+        ld a,(spr_slot)
+        ld d,a
+        inc d
+        ld a,(VIC + 0x10)
+.mb:    rrca
+        dec d
+        jr nz,.mb               ; carry = X bit 8
+        ld l,c
+        ld h,0
+        jr nc,.nm
+        inc h
+.nm:    ld de,-24               ; C64 screen x = X - 24
+        add hl,de
+        bit 7,h
+        jp nz,.hide
+        ld d,h
+        ld e,l
+        srl d
+        rr e
+        srl d
+        rr e
+        or a
+        sbc hl,de               ; * 3/4
+        ld de,8                 ; + the 8 dot margin
+        add hl,de
+        ld a,h
+        or a
+        jp nz,.hide
+        ld a,l
+        cp 241
+        jp nc,.hide
+        ld c,a                  ; attribute x
+        ld a,(spr_slot)         ; vertical correction of the shown record
+        ld e,a
+        ld d,0
+        ld hl,SYOFF
+        add hl,de
+        ld a,b
+        sub 51                  ; attribute y = C64 screen y - 1 = Y - 50 - 1
+        add a,(hl)              ; + rows the art was trimmed at the top
+        ld b,a
+        ld a,(spr_slot)         ; SATTR of plane 4*slot
+        add a,a
+        add a,a
+        add a,a
+        add a,a
+        ld l,a
+        ld h,0
+        ld de,SATTR
+        add hl,de
+        ld a,(spr_slot)         ; kind of the record shown
+        ld e,a
+        ld d,0
+        push hl
+        ld hl,SKIND
+        add hl,de
+        ld a,(hl)
+        pop hl
+        ld d,a
+        ld e,0
+.pl:    srl d
+        jr nc,.ph
+        ld a,e
+        cp 2
+        ld a,b
+        jr c,.py
+        add a,16                ; the lower pair of planes is 16 lines down
+.py:    ld (hl),a
+        inc hl
+        ld (hl),c
+        dec hl
+        jr .pn
+.ph:    ld (hl),0xD9
+.pn:    inc hl
+        inc hl
+        inc hl
+        inc hl
+        inc e
+        ld a,e
+        cp 4
+        jr nz,.pl
+        jr .next
+.muse:  ld a,1
+        ld (muse_want),a
+.off:   ld a,(spr_slot)         ; slot not shown: hide its planes and forget its record
+        add a,a
+        ld e,a
+        ld d,0
+        ld hl,SKEY
+        add hl,de
+        xor a
+        ld (hl),a
+        inc hl
+        ld (hl),a
+.hide:  ld a,(spr_slot)
+        add a,a
+        add a,a
+        add a,a
+        add a,a
+        ld l,a
+        ld h,0
+        ld de,SATTR
+        add hl,de
+        ld b,4
+.hp:    ld (hl),0xD9
+        inc hl
+        inc hl
+        inc hl
+        inc hl
+        djnz .hp
+.next:  ld a,(spr_slot)
+        inc a
+        ld (spr_slot),a
+        cp 8
+        jp nz,.slot
+        ld a,1                  ; attribute table -> VRAM
+        ld b,14
+        call vdp_reg
+        ld hl,SPR_ATTR
+        call vdp_waddr
+        ld hl,SATTR
+        ld b,128
+        ld c,VDP_D
+        otir
+        ld a,(muse_want)
+        or a
+        jr z,.nomuse
+        ld a,(muse_drawn)
+        or a
+        ret nz
+        inc a
+        ld (muse_drawn),a
+        jp draw_muse
+.nomuse:
+        xor a
+        ld (muse_drawn),a
+        ret
+
+; upload: BC = record address (bank SPR), slot = spr_slot: kind byte -> SKIND, patterns and line colours of the used planes -> VRAM, unused planes get colour 0
+upload:
+        push bc
+        ld a,1
+        ld b,14
+        call vdp_reg
+        pop bc
+        ld h,b
+        ld l,c
+        ld de,cur_kind
+        ld bc,2
+        ld a,BANK_SPR
+        call bank_ldir          ; kind, yoff -> cur_kind, cur_kind + 1; HL now points at the first plane
+        ld (rec_addr),hl
+        ld a,(spr_slot)
+        ld e,a
+        ld d,0
+        ld hl,SKIND
+        add hl,de
+        ld a,(cur_kind)
+        ld (hl),a
+        ld hl,SYOFF
+        add hl,de
+        ld a,(cur_kind + 1)
+        ld (hl),a
+        ld c,0                  ; plane k
+.up:    push bc
+        ld a,(spr_slot)         ; VRAM plane number p = 4 * slot + k
+        add a,a
+        add a,a
+        add a,c
+        ld (vram_tmp),a
+        ld a,(cur_kind)
+        ld b,c
+        inc b
+.kb:    rrca
+        djnz .kb
+        jr c,.used
+        ld a,(vram_tmp)         ; unused plane: colours 0 (transparent)
+        ld l,a
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld de,SPR_COL
+        add hl,de
+        call vdp_waddr
+        ld b,16
+        xor a
+.zc:    out (VDP_D),a
+        djnz .zc
+        jr .nxt
+.used:  ld hl,(rec_addr)
+        ld de,SBUF
+        ld bc,48
+        ld a,BANK_SPR
+        call bank_ldir
+        ld (rec_addr),hl
+        ld a,(vram_tmp)         ; patterns: SPR_PAT + p * 32
+        ld l,a
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld de,SPR_PAT
+        add hl,de
+        call vdp_waddr
+        ld hl,SBUF
+        ld b,32
+        ld c,VDP_D
+        otir
+        ld a,(vram_tmp)         ; colours: SPR_COL + p * 16
+        ld l,a
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld de,SPR_COL
+        add hl,de
+        call vdp_waddr
+        ld hl,SBUF + 32
+        ld b,16
+        ld c,VDP_D
+        otir
+.nxt:   pop bc
+        inc c
+        ld a,c
+        cp 4
+        jr nz,.up
+        ret
+
+; draw_muse: the publisher logo bitmap goes straight into the background (SCREEN 5, line 176, x = 88)
+draw_muse:
+        ld a,1
+        ld b,14
+        call vdp_reg
+        ld hl,0x182C
+        ld (vram_tmp),hl
+        ld hl,museimg
+        ld b,21
+.r:     push bc
+        push hl
+        ld hl,(vram_tmp)
+        call vdp_waddr
+        ld bc,128
+        add hl,bc
+        ld (vram_tmp),hl
+        pop hl
+        ld b,42
+        ld c,VDP_D
+        otir
+        pop bc
+        djnz .r
+        ret
+
+        include "sprmap.inc"
+museimg:
+        include "muse.inc"
+
+; ------------------------------------------------------------------------------------------------ tables (generated by tools/mkrom.py)
+        ALIGN 256
+PAIRTAB:
+        include "pairtab.inc"           ; 64 bytes: [c64 color * 4 + pair] = two dots in the msx colour index
+        ALIGN 256
+RESAMP:
+        include "resamp.inc"            ; 256 bytes: 8 dots -> 6 dots
+pal_tab:
+        include "pal.inc"               ; 16 x (R<<4|B, G) in msx colour order
+celltab:
+        include "celltab.inc"           ; 1000 words: VRAM address of each cell's first byte
+
+        ASSERT $ <= 0xC000
+        SAVEBIN "../build/plat2.bin", 0x8000, 0x4000

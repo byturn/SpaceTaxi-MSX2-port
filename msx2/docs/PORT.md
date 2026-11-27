@@ -1,0 +1,112 @@
+# Space Taxi MSX2 port - pipeline and platform contract
+
+Design decisions (display, sprites, frame budget) are in `../DESIGN.md`. This file covers the extractor, the 6502->Z80 translation
+and what the hand-written platform layer must provide.
+
+## Pipeline (all under tools/, run from msx2/)
+| step | command | output |
+|---|---|---|
+| sprites | `python -I tools/build_sprites.py`, `build_walkers.py`, `build_fx.py` | `out/*_sprites.bin` |
+| levels + charset | `python -I tools/extract_levels.py` | `data/level_X.scr/.col/.par/.tail`, `data/charset6.bin`, `data/levels_report.txt` |
+| analysis | `python -I tools/t6502/analyze.py` | `docs/translate_analysis.txt` |
+| measured RAM writes | `python -I tools/t6502/dynwrites.py` | `docs/dyn_writes.txt` (cross-check of the EMB regions) |
+| translation | `python -I tools/t6502/tz80.py` | `src/game.asm` (engine), `src/levels.asm` (25 hook modules), `src/syms.inc`, `docs/tz_report.txt` |
+| syntax check | `python -I tools/t6502/stubcheck.py` | assembles both with stub platform symbols (sjasmplus); currently 0 errors, 21.8 KB total incl. RAM images |
+
+Generated files (`src/game.asm`, `src/levels.asm`, `src/syms.inc`) are never edited by hand: change `tz80.py` (config tables at the top) instead.
+
+## Source facts (engine TAXI_CMD $4000-$752F, see translate_analysis.txt)
+4358 reachable 6502 instructions (10 KB) -> ~11 KB Z80. Only 45 distinct opcodes: no BIT / SED / PHP / PLP / V-flag branches / (zp,X).
+Hardware use: VIC (sprite regs, colors, collision $D01E/$D01F), SID (sounds), CIA1 joystick $DC00, color RAM, screen RAM, ~14 KERNAL calls
+(loader, hiscore save, GETIN, STOP). 19 zero page locations. One RTS-dispatch (menu return, patched), one `JMP ($A000)` (patched -> `plat_exit`).
+Level modules (TAXI_MOD_x, 3000 B at $7530): screen 1000 + color dump 1000 + params/hook module 1000 (hooks translated per level: 5174 B of 6502 in total,
+17 of 25 levels have real hooks; hooks poke screen RAM, color RAM, VIC D01C, SID, and redefine charset glyphs).
+
+## Memory model (tz80.py)
+* **Unmodified C64 image stays in ROM at the same addresses** ($4000-$752F in MSX page 1): read-only tables/strings keep their C64 address, so pointers
+  made from immediates (`LDA #lo / STA $68 / LDA #hi / STA $69` for PRINT_STRING etc.) stay valid with no pattern matching.
+* **Writable C64 memory is redirected to RAM blocks.** Absolute operands are mapped at translation time; `(zp),Y` pointers at run time by `mapp`
+  (HL = C64 address -> Z80 address using `maptab`, rows = start, end, delta; unmapped addresses pass through = ROM).
+
+| C64 range | Z80 symbol | size | notes |
+|---|---|---|---|
+| $00-$FF | `ZP` | 256 | only 19 locations used |
+| $0400-$07FF | `SCR` | 1024 | screen codes; $07F8-$07FF are sprite pointers (platform reads them) |
+| $D800-$DBFF | `COL` | 1024 | color RAM |
+| $2800-$2FFF | `CHR` | 2048 | charset in RAM; glyph writes call `chr_mark` (HL = address written) so the 6x8 atlas can be refreshed |
+| $7100-$72FF | `VARB` | 512 | engine variable block, initial image `ram_init_varb` |
+| $7D00-$80FF | `LVP` | 1024 | level block (params, name, hook module cells/text), copied from the level `.par`+`.tail` when a level loads |
+| 27 small cells in the image | `EMB0`..`EMB26` | 1-32 each | embedded variables (list `EMB` in tz80.py), initial values `ram_init_embK` |
+| $D000-$D03F / $D400-$D41F / $DC00-$DC0F | `VIC` / `SID` / `CIA` | 64/32/16 | register shadows, the platform reads them each frame |
+| $CB00-$CBFF | `MUS` | 256 | music-driver variables the engine pokes |
+| $0270-$0297, $033C-$033F | `SYS1`, `SYS2` | 40, 4 | KERNAL variables (keyboard buffer count, temp) |
+| $0900-$090F, $1770-$177F | `LD0`, `LD1` | 16 each | first bytes of files the loader reads (platform fills them: they select instructions / bonus screen variants) |
+
+## Platform contract (symbols `game.asm` / `levels.asm` expect; implemented in src/main.asm, not written yet)
+* **Replaced engine routines** (`REPLACED` in tz80.py): `plat_raster_off` ($4033), `plat_wait_vblank` ($404B, one call per VBLANK; the main loop calls it twice per iteration),
+  `plat_sid_init` ($4092), `plat_delay` ($4101, X = ticks), `plat_sprites_out` ($4253) / `plat_sprites_in` ($4293) (shadow<->VIC sprite copies; here: update the hardware sprites from the shadow).
+* **Hooks to level code:** `hook_66 hook_69 hook_6C hook_6F hook_72 hook_75` are called by the engine; implement as RAM trampolines (`jp mX_xxxx`) set when a level loads
+  from the `lvl_X_hooks` table of `levels.asm` (6 entry points, `0` = none; many levels point all slots at a bare `rts`).
+* **Hardware reads:** `hw_rd_joy` ($DC00 -> A, active low bits as on the C64), `hw_rd_collide_ss` / `hw_rd_collide_sb` ($D01E/$D01F: sprite-sprite and sprite-background
+  collision bits, to be computed in software from C64-coordinate masks), `hw_rd_sid_rnd` ($D41B random byte).
+* **Pointers / charset:** `mapp`, `chr_mark`.
+* **KERNAL:** `k_getin k_stop k_readst k_setlfs k_setnam k_open k_close k_chkin k_chkout k_clrchn k_chrout k_clall k_load k_save` (level loading = `k_load` of TAXI_MOD_x;
+  hiscore save/load can be a no-op or SRAM later).
+* **Other:** `music_init music_play music_play_sel` ($CC00/$CB02/$CB00, SID music driver -> PSG), `voice_speak` ($9802, blocking speech), `plat_exit` (was BASIC cold start).
+* Also unresolved by design: the title/ending sprite uses (see DESIGN.md), SID sound-effect shadows -> PSG, border/background color writes (ignored).
+
+## Verification (tools/t6502/difftest.py)
+Lock-step differential test: py65 runs the original 6502 code, `z80sim.py` runs the translated Z80 (assembled by sjasmplus, symbols from `--sym`).
+After every 6502 instruction the Z80 runs to the label `il_XXXX` of the new 6502 pc; A/X/Y, live flags (from `docs/tz_map.json`) and the memory writes
+(Z80 addresses mapped back to C64 addresses; writes into the ROM image are errors) are compared. KERNAL, waits, music, hooks, joystick/collision/random reads are
+Python events on both sides. Patched spans (menu return, drive check, `JMP ($A000)`) are special-cased in the harness.
+Bugs it found: arrays crossing EMB cells (`$5254` table), flag liveness not propagated into callee entry (carry read by `fn_4056`), `PLA;PLA` return-address discards
+(now one `pop hl`), `STOP_MUSIC` / `PLAY_SONG_WAIT` busy-waits (replaced), drive-check self-modification (`$5D3D`, skipped).
+Result: `python -I tools/t6502/difftest.py 20000000 --mods` = 20,000,000 instructions, 2321 main-loop iterations, 8044 frames, **no divergence**.
+`--mods` overwrites the running game's level module with each of the 25 TAXI_MOD files in turn (40 loop iterations each, lives = 9), so all 25 hook modules
+and the engine paths they reach (menu, demo, crash/explosion, respawn, collision register reads, scoring screens) are compared instruction by instruction.
+Test-environment notes: the Z80 test image is placed at $7D00; C64 data blocks (title $9000, logo $C600) are relocated; a collision function shared by both sides reads sprite data only from $2000-$3FFF.
+Bugs found by the test (all fixed): arrays/strings that cross EMB cells (now whole strings are RAM: `$451A`, `$4A89-$4BA0`, `$595C-$59E3`, `$6C1E`, ...),
+flags not propagated into callee entries or through hook calls (interprocedural liveness incl. engine<->hook units), `(zp),Y` address math clobbering a live carry,
+`PLA;PLA` discards, drive-check self-modification, busy waits. Level code switches hooks off by writing RTS ($60) into a slot's first byte: the platform trampoline must test it
+(`ld a,(LVP+slot) / cp $4C / ret nz`).
+Not covered yet: a real pad landing / passenger pickup sequence (the scripted joystick never lands; WALK 0-9 only partly reached), speech, ending screens, the real
+level-select path. Use state injection (as profile_states.py) or a better autopilot for that.
+
+## Platform layer (built, boots in openMSX with the real Daewoo BIOS)
+Build: `python -I tools/mkrom.py` (extract data, translate, generate tables, assemble banks, pack `build/spacetaxi.rom`, 128 KB ASCII16); run: `bash tools/run.sh tools/play.tcl`
+(env PRESS = times of fire taps, SHOTS = screenshot times, TMO = seconds); `tools/peek.tcl` reads RAM bytes of the running game; `tools/dumpchr.tcl` dumps glyphs.
+| bank | content |
+|---|---|
+| 0 (page 1, fixed) | C64 engine image at 4000h-752Fh (cartridge header patched over its first 16 bytes) + `src/core.asm` (resident, 7530h-7EFFh) + MAPD table (7F00h) |
+| 1 | translated engine (`game.asm`) behind an export table (JP per C64 vector slot) |
+| 2 | level hook modules (`levels.asm`), `hooktab`, stubs for the engine vector calls (`eng_far`) |
+| 3 | `src/plat2.asm`: VDP init + palette, cell blitter, frame sync, glyph converter, loader |
+| 4 | resource files (charset, title, logo, inst, end) with a directory |
+| 5-7 | levels: RLE of screen codes, color dump, params + hook block; directory at the start of bank 5 |
+* **core.asm** (page 1): `mapp` (pointer mapping, fast path via MAPD, slow rows in maptab), `dirty_hl` (queues screen/color cells, flags redefined glyphs), `chr_mark`,
+  `p2_call` / `eng_far` / `bank_ldir` / `rle_decode` (bank switching that preserves the translated code's registers), hook trampolines (slot byte 4Ch / 60h), hardware reads
+  (joystick port 1 and cursor keys / space are merged), KERNAL stubs, frame interrupt hook (H.KEYI).
+* **Display**: SCREEN 5, 40x25 cells of 6x8 dots, 4 bits per dot; the C64 colour is renumbered so yellow/blue/red = palette 1/2/3 (sprite OR trick). `dirty_hl` collects changed cells,
+  `frame_sync` waits for the vblank and redraws only those (or everything after a level load / charset change).
+* **Glyphs**: `tools/glyph6.py` (reference) / `conv_glyph` in plat2.asm (checked against each other by `tools/t6502/test_glyph.py`): text glyphs (column 0 empty) get their ink merged to <= 5 columns
+  (M keeps its V, T/I stems are 1 dot), graphics use the area resample.
+* **Level data**: the loader decompresses a level into FBUF (shared 2 KB buffer, also used lazily for the title / logo files); the engine copies it to SCR/COL itself from C64 $7530
+  (mapped onto FBUF by maptab).
+Status: title, game-variation menus, level intro and the first level screen (with pads, fuel gauge, score, clock) render correctly. Missing: hardware sprites (taxi, passenger, hazards, explosion),
+software collision, sound/music, the MUSE logo (to be drawn straight into the background instead of sprites), hiscore storage, other resources (instructions, ending).
+
+## Status
+Done: extractor, charset resampling, analysis, translator for the engine + all 25 hook modules (assembles clean with stubs).
+Not done: platform layer (memory map, display, level loader, input, sound), VDP rendering (cell blits, atlas, sprites), software collision, real-BIOS/openMSX runs.
+Verification plan: differential test of the translated code against the py65 original (compare VARB/SCR/COL per main-loop iteration, same scripted joystick) before any display work.
+Known risks: pointer values stored in tables that are built at run time are not remapped (found only by the differential test); the engine's `$5CBC` area (BONUS counter cell
+`EMB 5CBC-5CC0`) is mapped as RAM but its exact layout is unverified; hook code that writes color RAM/charset needs the dirty tracking in the platform.
+
+## Sprites (platform)
+* Each C64 slot owns 4 hardware planes; frame records live in bank 8 (`[kind][yoff][48 bytes per plane]`), pointer -> record tables (`ptrmap`, `hazmap`) are in plat2.
+  `update_sprites` (called at every frame sync) maps X*3/4+8, Y-51+yoff, uploads a slot's patterns/colours only when its record changes.
+* `yoff` (rows) compensates the art files being trimmed at the top (taxi/passenger/hazards lost their first 3-6 empty rows): without it everything floated ~4 lines above the ground.
+* The MUSE logo ($DB $DE $DF $E0 $E1) is a bitmap drawn straight into VRAM (muse.inc), redrawn whenever cells were redrawn; no sprites.
+* "USE JOYSTICK ..." / "FIRE TO SELECT" strings are blanked in the ROM copy of the C64 image (mkrom.py): joystick port 1 and the cursor keys are always read together.
+* Not done: sprite/background priority (C64 $D01B), early-clock for sprites left of the screen, software collision ($D01E/$D01F are still 0: the taxi cannot crash or board yet), sound.

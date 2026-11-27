@@ -1,0 +1,24 @@
+# Taxi, facing right, MSX2 SCREEN 5 hardware sprites (2 planes OR-ed, 3 colors), 16 dots wide.
+# Redrawn per dot (no 2-dot multicolor pairing); vertical 1:1 with the C64 art (7 rows body, +3 rows gear down).
+# Previous auto-resample of the C64 art: taxi_right.c64_resample.txt
+# Coupe cabin at the rear, gap, engine muffler on the hood (as in the C64 original, slot 0 frames $C0/$C1), long hood at the front.
+# Y = yellow (idx1), B = blue (idx2), R = red (idx3 = idx1|idx2 overlap), '.' = transparent. Left frames are mirrored by build_sprites.py.
+[up]
+...RYYYYYR......
+..RYBBBBBYR.YYB.
+.RYYBBBBBYY.BB..
+BBYYYYYYYRRYYYY.
+BBYYYRYYYYRYYYYY
+.RRYYYYYYYYYYRR.
+...YY......YY...
+[down]
+...RYYYYYR......
+..RYBBBBBYR.YYB.
+.RYYBBBBBYY.BB..
+BBYYYYYYYRRYYYY.
+BBYYYRYYYYRYYYYY
+.RRYYYYYYYYYYRR.
+...YY......YY...
+.YYB........BYY.
+.RY..........YR.
+RRR..........RRR

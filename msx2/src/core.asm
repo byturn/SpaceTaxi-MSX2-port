@@ -1,0 +1,620 @@
+; Space Taxi MSX2 - resident core (page 1, bank 0).  The C64 engine image occupies 4000h-752Fh unchanged (tools/mkrom.py puts it there
+; and patches the cartridge header over its first 16 bytes); this file is assembled at 7530h and must stay below 7F00h (MAPD table).
+        DEVICE NOSLOT64K
+        include "plat_equ.inc"
+
+ENG_ENTRY       equ 0x8000              ; bank ENGINE: export table (3-byte JP per C64 vector slot, index = (c64 address - 4000h) / 3)
+HOOKTAB         equ 0x8000              ; bank HOOKS: 25 words = address of each level's 6 hook entry words
+P2TAB           equ 0x8000              ; bank PLAT2: jump table
+
+P2_DISPLAY_INIT equ P2TAB + 0
+P2_FRAME_SYNC   equ P2TAB + 3
+P2_CHR_INIT     equ P2TAB + 6
+P2_LOAD         equ P2TAB + 9
+P2_CHR_UPDATE   equ P2TAB + 12
+P2_FILE_LOAD    equ P2TAB + 15
+
+        org 0x4000
+        db "AB"
+        dw boot
+        dw 0, 0, 0, 0, 0, 0
+        ; (the rest of 4000h-752Fh is the C64 image: tools/mkrom.py writes it, this file only defines the header)
+
+        org 0x7530
+core_start:
+; ------------------------------------------------------------------------------------------------ boot
+boot:
+        di
+        im 1
+        ld sp,PLAT_STACK
+        ; page 2 (8000h-BFFFh) -> the cartridge's slot (as BIOS ENASLT)
+        call 0x0138             ; RSLREG
+        rrca
+        rrca
+        and 3
+        ld c,a
+        ld b,0
+        ld hl,0xFCC1
+        add hl,bc
+        or (hl)
+        ld c,a
+        inc hl
+        inc hl
+        inc hl
+        inc hl
+        ld a,(hl)
+        and 0x0C
+        or c
+        ld h,0x80
+        call 0x0024             ; ENASLT
+        di
+        xor a
+        ld (BANK_REG_P1),a      ; page 1 = bank 0
+        ld a,BANK_PLAT2
+        call set_bank2
+        ; ---- clear the RAM blocks (C000h .. PLAT_END)
+        ld hl,0xC000
+        ld de,0xC001
+        ld bc,PLAT_END - 0xC001
+        ld (hl),0
+        ldir
+        ; ---- initial values: engine variable block and embedded cells come from the C64 image in ROM (same addresses)
+        ld hl,0x7100
+        ld de,VARB
+        ld bc,0x200
+        ldir
+        ld ix,embinit
+.emb:   ld l,(ix+0)             ; C64 source address (= ROM address)
+        ld h,(ix+1)
+        ld c,(ix+2)
+        ld b,(ix+3)
+        ld a,b
+        or c
+        jr z,.embd
+        ld e,(ix+4)
+        ld d,(ix+5)
+        ldir
+        ld bc,6
+        add ix,bc
+        jr .emb
+.embd:  ld a,0xFF
+        ld (curlevel),a
+        ld a,(0xFFE8)           ; RG9SAV bit 1 = 50 Hz VDP
+        and 2
+        ld (pal_pal),a
+        ; ---- display, charset (bank PLAT2)
+        ld hl,P2_DISPLAY_INIT
+        call p2_call
+        ld hl,P2_CHR_INIT
+        call p2_call
+        ; ---- vblank counter: take over the BIOS interrupt hook H.KEYI
+        ld a,0xC3
+        ld (0xFD9A),a
+        ld hl,isr_hook
+        ld (0xFD9B),hl
+        ld a,0xC9
+        ld (0xFD9E),a           ; H.TIMI -> ret (the BIOS would scan the keyboard; we read the matrix ourselves)
+        ld a,BANK_ENGINE
+        call set_bank2
+        ld bc,0                 ; invariant of the translated code: B = D = 0 (X lives in C, Y in E)
+        ld de,0
+        ei
+        jp ENG_ENTRY            ; jp l_4000
+
+isr_hook:                       ; H.KEYI: the BIOS has saved the registers; read (and clear) the VDP status, count the frame
+        push af
+        in a,(VDP_C)
+        rlca
+        jr nc,.n
+        ld a,(frames)
+        inc a
+        ld (frames),a
+.n:     pop af
+        ret
+
+set_bank2:                      ; A = bank for page 2 (8000h-BFFFh)
+        ld (bank2),a
+        ld (BANK_REG_P2),a
+        ret
+
+; ------------------------------------------------------------------------------------------------ calls between banks
+; p2_call / eng_far: HL = routine in bank PLAT2 / ENGINE (8000h..BFFFh).  Pass A, F, BC, DE through in both directions; HL is lost.
+; The caller's page-2 bank is restored afterwards.  (Calls nest: the saved bank lives on the stack.)
+p2_call:
+        ex af,af'
+        ld a,(bank2)
+        push af
+        ld a,BANK_PLAT2
+        ld (bank2),a
+        ld (BANK_REG_P2),a
+        ex af,af'
+        call jp_hl
+        ex af,af'
+        pop af
+        ld (bank2),a
+        ld (BANK_REG_P2),a
+        ex af,af'
+        ret
+eng_far:
+        ex af,af'
+        ld a,(bank2)
+        push af
+        ld a,BANK_ENGINE
+        ld (bank2),a
+        ld (BANK_REG_P2),a
+        ex af,af'
+        call jp_hl
+        ex af,af'
+        pop af
+        ld (bank2),a
+        ld (BANK_REG_P2),a
+        ex af,af'
+        ret
+jp_hl:  jp (hl)
+
+; bank_ldir: A = bank, HL = source (8000h..BFFFh of that bank), DE = destination (RAM), BC = length.  Page 2 is restored.
+bank_ldir:
+        ex af,af'
+        ld a,(bank2)
+        push af
+        ex af,af'
+        ld (BANK_REG_P2),a
+        ldir
+        pop af
+        ld (BANK_REG_P2),a
+        ret
+
+; rle_decode: A = bank, HL = RLE stream, DE = destination.  Stream: 00 = end, 01..7F = n literal bytes, 80|n = byte repeated n times.
+; Returns HL = after the stream, DE = after the output.  Page 2 is restored.
+rle_decode:
+        ex af,af'
+        ld a,(bank2)
+        push af
+        ex af,af'
+        ld (BANK_REG_P2),a
+.l:     ld a,(hl)
+        inc hl
+        or a
+        jr z,.end
+        jp m,.rep
+        ld c,a
+        ld b,0
+        ldir
+        jr .l
+.rep:   and 0x7F
+        ld c,a
+        ld a,(hl)
+        inc hl
+.r:     ld (de),a
+        inc de
+        dec c
+        jr nz,.r
+        jr .l
+.end:   pop af
+        ld (BANK_REG_P2),a
+        ret
+
+; ---- level hooks.  The engine calls hook_66..hook_75; the slot byte in LVP (4Ch = JMP, 60h = RTS written by the level code) tells whether the hook is on;
+; the routine address of the loaded level comes from hookram (6 words copied from the HOOKS bank by the loader; 0 = none).
+hook_66: ex af,af'
+        ld a,(LVP + 0x66)
+        cp 0x4C
+        jr nz,hook_off
+        ld hl,0
+        jr hook_go
+hook_69: ex af,af'
+        ld a,(LVP + 0x69)
+        cp 0x4C
+        jr nz,hook_off
+        ld hl,2
+        jr hook_go
+hook_6C: ex af,af'
+        ld a,(LVP + 0x6C)
+        cp 0x4C
+        jr nz,hook_off
+        ld hl,4
+        jr hook_go
+hook_6F: ex af,af'
+        ld a,(LVP + 0x6F)
+        cp 0x4C
+        jr nz,hook_off
+        ld hl,6
+        jr hook_go
+hook_72: ex af,af'
+        ld a,(LVP + 0x72)
+        cp 0x4C
+        jr nz,hook_off
+        ld hl,8
+        jr hook_go
+hook_75: ex af,af'
+        ld a,(LVP + 0x75)
+        cp 0x4C
+        jr nz,hook_off
+        ld hl,10
+hook_go:                        ; AF' = caller's A/F, HL = 2 * slot index
+        push de
+        ex de,hl
+        ld hl,hookram
+        add hl,de
+        ld a,(hl)
+        inc hl
+        ld h,(hl)
+        ld l,a                  ; HL = routine in the HOOKS bank (0 = none)
+        pop de
+        ld a,h
+        or l
+        jr z,hook_off
+        ld a,(bank2)
+        push af
+        ld a,BANK_HOOKS
+        ld (bank2),a
+        ld (BANK_REG_P2),a
+        ex af,af'
+        call jp_hl
+        ex af,af'
+        pop af
+        ld (bank2),a
+        ld (BANK_REG_P2),a
+        ex af,af'
+        ret
+hook_off:
+        ex af,af'
+        ret
+
+; ------------------------------------------------------------------------------------------------ pointer mapping
+; mapp: HL = C64 address -> HL = Z80 address.  Preserves A, flags, BC, DE.
+mapp:
+        push af
+        push hl
+        ld l,h
+        ld h,MAPD >> 8
+        ld a,(hl)               ; MAPD[c64 high byte]
+        pop hl
+        or a
+        jr z,.id
+        cp 0xFF
+        jr z,.slow
+        cp 0xFE
+        jr z,.file
+        add a,h
+        ld h,a
+.id:    pop af
+        ret
+.slow:  push bc
+        push de
+        ex de,hl                ; DE = address
+        ld hl,maptab
+.row:   ld c,(hl)
+        inc hl
+        ld b,(hl)               ; BC = start
+        inc hl
+        ld a,b
+        or c
+        jr z,.miss              ; end of table
+        ld a,d                  ; address >= start ?
+        cp b
+        jr c,.skip
+        jr nz,.ge
+        ld a,e
+        cp c
+        jr c,.skip
+.ge:    ld c,(hl)               ; BC = end
+        inc hl
+        ld b,(hl)
+        inc hl
+        ld a,d                  ; address < end ?
+        cp b
+        jr c,.hit
+        jr nz,.skip2
+        ld a,e
+        cp c
+        jr c,.hit
+.skip2: inc hl                  ; skip delta
+        inc hl
+        jr .row
+.skip:  inc hl                  ; skip end
+        inc hl
+        inc hl                  ; skip delta
+        inc hl
+        jr .row
+.hit:   ld c,(hl)
+        inc hl
+        ld b,(hl)               ; BC = delta
+        ex de,hl
+        add hl,bc
+        jr .out
+.miss:  ex de,hl                ; identity
+.out:   pop de
+        pop bc
+        pop af
+        ret
+.file:                          ; lazily loaded file page (title $90-$97 -> id 1, logo $C6-$CD -> id 2)
+        ld a,h
+        cp 0xA0
+        ld a,1
+        jr c,.f1
+        ld a,2
+.f1:    push bc
+        push de
+        push hl
+        ld hl,fbuf_id
+        cp (hl)
+        jr z,.have
+        ld (hl),a
+        ld hl,P2_FILE_LOAD      ; A = file id: copy the file from its data bank into FBUF
+        call p2_call
+.have:  pop hl
+        pop de
+        pop bc
+        ld a,h
+        cp 0xA0
+        jr c,.t
+        sub 0xC6 - FBUF_H       ; logo page -> FBUF page
+        jr .set
+.t:     sub 0x90 - FBUF_H
+.set:   ld h,a
+        pop af
+        ret
+
+; chr_mark: HL = Z80 address inside CHR that was written: the 6x8 glyph is rebuilt at the next frame sync.  Preserves everything.
+chr_mark:
+        push af
+        push hl
+        push de
+        ld de,-CHR
+        add hl,de
+        srl h
+        rr l
+        srl h
+        rr l
+        srl h
+        rr l                    ; L = glyph (offset / 8)
+        ld h,CHRFLAG >> 8
+        ld (hl),1
+        ld a,1
+        ld (chr_any),a
+        pop de
+        pop hl
+        pop af
+        ret
+
+; dirty_hl: HL = Z80 address that was just written; if it is a screen/color RAM cell (< 1000) it is queued for redrawing.
+; Preserves everything including flags.
+dirty_hl:
+        push af
+        ld a,h
+        sub SCR >> 8
+        cp 8
+        jr nc,.out
+        and 3                   ; SCR (C4-C7) and COL (C8-CB) share the cell index
+        push hl
+        push bc
+        push de
+        ld h,a                  ; HL = cell offset 0..1023
+        cp 3
+        jr c,.ok
+        ld a,l
+        cp 0xE8
+        jr nc,.pop              ; >= 1000: sprite pointer area etc.
+.ok:    ld c,l                  ; bitmap: byte = off >> 3, bit = off & 7
+        ld b,h
+        srl b
+        rr c
+        srl b
+        rr c
+        srl b
+        rr c                    ; BC = off >> 3
+        ld a,l
+        and 7
+        ld e,a
+        ld a,0x80
+        jr z,.m
+.sh:    srl a
+        dec e
+        jr nz,.sh
+.m:     ex de,hl                ; DE = offset
+        ld hl,DIRTYMAP
+        add hl,bc
+        ld b,a
+        and (hl)
+        jr nz,.pop2             ; already queued
+        ld a,b
+        or (hl)
+        ld (hl),a
+        ld a,(dq_n)
+        cp DQ_SIZE
+        jr nc,.full
+        ld l,a
+        inc a
+        ld (dq_n),a
+        ld h,0
+        add hl,hl
+        ld bc,DQ
+        add hl,bc
+        ld (hl),e
+        inc hl
+        ld (hl),d
+        jr .pop2
+.full:  ld a,1
+        ld (dq_full),a
+.pop2:
+.pop:   pop de
+        pop bc
+        pop hl
+        pop af
+        ret
+.out:   ld a,h                  ; a run-time pointer into CHR: the glyph must be rebuilt
+        sub CHR >> 8
+        cp 8
+        jr nc,.ret
+        push hl
+        ld h,a
+        srl h
+        rr l
+        srl h
+        rr l
+        srl h
+        rr l                    ; L = glyph = offset / 8
+        ld h,CHRFLAG >> 8
+        ld (hl),1
+        ld a,1
+        ld (chr_any),a
+        pop hl
+.ret:   pop af
+        ret
+
+; ------------------------------------------------------------------------------------------------ platform calls of the translated code
+plat_wait_vblank:
+        push bc
+        push de
+        push hl
+        ld hl,P2_FRAME_SYNC
+        call p2_call
+        pop hl
+        pop de
+        pop bc
+        ret
+
+plat_delay:                     ; the C64 busy delay is X * ~1280 cycles (about X/15 PAL frames): wait that many frames (X = 0 means 256)
+        push hl
+        ld a,c
+        or a
+        jr nz,.n
+        ld a,255
+.n:     ld l,a
+.w:     call plat_wait_vblank
+        ld a,l
+        sub 15
+        ld l,a
+        jr nc,.w
+        ld c,0
+        ld e,0
+        pop hl
+        xor a
+        ret
+
+plat_raster_off:
+plat_sid_init:
+plat_wait_song:                 ; waiting for the end of the song: no music yet
+plat_stop_music:
+music_init:
+music_play:
+music_play_sel:
+voice_speak:
+        ret
+
+; ---- hardware reads of the translated code: the value comes back in A and the flags are exactly as they were (the carry may be live):
+; the caller's A/F are parked in AF', the result is built in H.
+hw_rd_joy:                      ; C64 PRA: bit0 up, bit1 down, bit2 left, bit3 right, bit4 fire (0 = pressed), bits 5-7 = 1
+        ex af,af'
+        push bc
+        ld a,15
+        out (0xA0),a
+        in a,(0xA2)
+        and 0xBF                ; joystick port 1
+        out (0xA1),a
+        ld a,14
+        out (0xA0),a
+        in a,(0xA2)             ; bit0 up, 1 down, 2 left, 3 right, 4 trigger A, 5 trigger B (0 = pressed)
+        ld b,a
+        rrca
+        and b                   ; bit 4 = trigger A and trigger B
+        and 0x10
+        ld c,a
+        ld a,b
+        and 0x0F
+        or c
+        ld c,a                  ; C = joystick (1 = released)
+        in a,(0xAA)             ; keyboard matrix row 8: space (bit0), left (4), up (5), down (6), right (7): 0 = pressed
+        and 0xF0
+        or 8
+        out (0xAA),a
+        in a,(0xA9)
+        ld b,a
+        ld a,c
+        bit 5,b
+        jr nz,.k1
+        and 0xFE
+.k1:    bit 6,b
+        jr nz,.k2
+        and 0xFD
+.k2:    bit 4,b
+        jr nz,.k3
+        and 0xFB
+.k3:    bit 7,b
+        jr nz,.k4
+        and 0xF7
+.k4:    bit 0,b
+        jr nz,.k5
+        and 0xEF
+.k5:    or 0xE0
+        ld h,a
+        pop bc
+        ex af,af'
+        ld a,h
+        ret
+hw_rd_collide_ss:
+hw_rd_collide_sb:
+        ld a,0                  ; no collisions yet (the software collision test comes with the sprite code)
+        ret
+hw_rd_sid_rnd:                  ; SID oscillator 3: any pseudo random byte (R register)
+        ld a,r
+        ret
+plat_exit:
+        jp boot
+
+; ---- KERNAL entry points: the engine only needs these to load files (replaced by the platform loader) and read keys
+k_setnam:                       ; A = length, X (C) / Y (E) = name address (C64 address)
+        ld (name_len),a
+        ld a,c
+        ld (name_ptr),a
+        ld a,e
+        ld (name_ptr + 1),a
+        ret
+k_load:                         ; the platform loader decides from the file name what to do (levels -> SCR/COL/LVP, other files are lazy)
+        push bc
+        push de
+        push hl
+        ld hl,P2_LOAD
+        call p2_call
+        pop hl
+        pop de
+        pop bc
+        or a                    ; carry clear = no error
+        ret
+k_getin:
+        xor a                   ; no key
+        ret
+k_stop:
+        ld a,0xFF
+        or a                    ; Z clear: STOP not pressed
+        ret
+k_readst:
+        xor a
+        ret
+k_setlfs:
+k_open:
+k_close:
+k_chkin:
+k_chkout:
+k_clrchn:
+k_chrout:
+k_clall:
+        ret
+k_save:
+        or a
+        ret
+
+core_end:
+        ASSERT core_end <= 0x7F00
+
+; ---- data tables of the core
+        include "maptab.inc"
+        include "embinit.inc"
+        ASSERT $ <= 0x7F00
+
+        org 0x7F00
+MAPD:
+        include "mapd.inc"
+
+        SAVEBIN "../build/core.bin", 0x4000, 0x4000
