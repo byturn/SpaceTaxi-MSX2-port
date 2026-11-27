@@ -332,6 +332,7 @@ def main():
     gen_muse()
     # --- bank 3: plat2
     asm('plat2.asm', os.path.join(BUILD, 'plat2.bin'), os.path.join(BUILD, 'plat2.sym'))
+    asm('snd.asm', os.path.join(BUILD, 'snd.bin'), os.path.join(BUILD, 'snd.sym'))
     # --- bank 4: resources
     files = []
     for name in ('TAXI_CHAR', 'TAXI_TITLE', 'SPACE_TAXI', 'TAXI_INST', 'TAXI_END'):
@@ -379,6 +380,7 @@ def main():
     for k, b in enumerate(banks): add(b, 'levels%d' % k)
     add(sprbank, 'sprites')
     add(collbank, 'collide')
+    add(open(os.path.join(BUILD, 'snd.bin'), 'rb').read(), 'snd')
     while len(rom) < 16 * BANK: rom.extend(bytes(BANK))
     open(os.path.join(BUILD, 'spacetaxi.rom'), 'wb').write(rom)
     print('wrote build/spacetaxi.rom', len(rom), 'bytes')

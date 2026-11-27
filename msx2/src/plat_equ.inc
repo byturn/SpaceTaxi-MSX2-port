@@ -140,3 +140,4 @@ PNL_Y           equ 183                 ; sprite y of cell row 23 (line 184); ro
 logo_col        equ 0xC1DF              ; colour of the title logo (C64 colour; bit 7 = changed, the palette entry LOGO_PAL still has to follow)
 bar_tog         equ 0xC1DE              ; the barrier glyph animation is shown every second step only
 LOGO_PAL        equ 13                  ; palette entry (= C64 colour 13, unused on the title) that carries the logo colour
+BANK_SND        equ 10                  ; sound: SID shadow -> PSG (snd.asm)

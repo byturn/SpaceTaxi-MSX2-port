@@ -108,6 +108,7 @@ isr_hook:                       ; H.KEYI: the BIOS has saved the registers; read
         ld a,(frames)
         inc a
         ld (frames),a
+        call snd_tick
         ld a,(pages_on)         ; page mode: show the next of the 3 pages every 3 frames (the ISR only runs while frame_sync waits: no VDP access is interrupted)
         or a
         jr z,.n
@@ -139,6 +140,17 @@ isr_hook:                       ; H.KEYI: the BIOS has saved the registers; read
         jr z,.n
         call pal_step
 .n:     pop af
+        ret
+
+; snd_tick (ISR, every vblank): the sound bank turns the SID shadow into PSG registers
+snd_tick:
+        ld a,(bank2)
+        push af
+        ld a,BANK_SND
+        ld (BANK_REG_P2),a
+        call 0x8003
+        pop af
+        ld (BANK_REG_P2),a
         ret
 
 ; pal_step (ISR, once per page flip): the 4 conveyor rows (palette entries 10 12 13 15) step through the rainbow
