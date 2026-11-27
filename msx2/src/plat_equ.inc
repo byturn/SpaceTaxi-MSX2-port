@@ -115,3 +115,5 @@ fd_pend         equ PV + 0xF7           ; 1 = flagged cells are left over
 dirty_cnt       equ PV + 0xF8           ; word: cells flagged since the last flush
 dc_addr         equ PV + 0xFA           ; word: VRAM address of the cell being drawn
 CMDBLK          equ 0xC1C0              ; 15 bytes: VDP command registers R#32..R#46 for HMMM cell copies
+dc_idx          equ PV + 0xFC           ; atlas slot of the cell being drawn
+TAGS            equ 0xF100              ; 128 x (char, colour) tags of the atlas slots (colour 0FFh = empty)

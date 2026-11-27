@@ -122,7 +122,7 @@ frame_sync:                     ; wait for the next vblank, then bring the scree
 
 ; ------------------------------------------------------------------------------------------------ cell drawing
 ; DE = cell offset (0..999): draw the 6x8 glyph SCR[off] in color COL[off] (4 bits per dot, black background) at the cell's VRAM address.
-draw_cell:
+draw_cell:                      ; (char, colour) -> 6x8 image: kept in the atlas (VRAM page 3, 128 slots, direct mapped, tags in TAGS), cells are HMMM copies of it
         ld h,d                  ; BC = VRAM address of the cell's first byte
         ld l,e
         add hl,hl
@@ -140,16 +140,34 @@ draw_cell:
         ld hl,SCR
         add hl,de
         ld c,(hl)               ; C = char
-        ld a,(dc_chr)           ; same glyph and colour as the previous cell (an animated glyph fills many cells): copy that cell with the VDP
+        ld a,b                  ; slot = (char + 37 * colour) & 127
+        add a,a
+        add a,a
+        ld e,a
+        add a,a
+        add a,a
+        add a,a
+        add a,e
+        add a,b
+        add a,c
+        and 0x7F
+        ld (dc_idx),a
+        ld l,a
+        ld h,0
+        add hl,hl
+        ld de,TAGS
+        add hl,de
+        ld a,(hl)
         cp c
-        jr nz,.build
-        ld a,(dc_col)
+        jr nz,.miss
+        inc hl
+        ld a,(hl)
         cp b
-        jp z,.copy
-.build: ld a,c
-        ld (dc_chr),a
-        ld a,b
-        ld (dc_col),a
+        jp z,.hit
+        dec hl
+.miss:  ld (hl),c               ; not in the atlas: render the image, store it in the slot
+        inc hl
+        ld (hl),b
         ld a,b
         add a,a
         add a,a
@@ -197,28 +215,27 @@ draw_cell:
         inc de
         dec iyl
         jr nz,.br
-        ld bc,(dc_addr)
-        ld a,c                  ; this cell is the source of the next copies: x (dots) and y of its top left corner
-        and 0x7F
-        add a,a
-        ld (CMDBLK),a
-        ld a,c
-        rlca
-        ld a,b
-        rla
-        ld (CMDBLK + 2),a
-        ld a,b                  ; R#14 = A16..A14 of the address (cells never straddle 4000h)
-        rlca
-        rlca
-        and 3
+.w0:    in a,(VDP_C)            ; a running copy may still read this slot
+        rrca
+        jr c,.w0
+        ld a,6                  ; R#14 = 6: page 3 first half (A16..A14 = 110b)
         out (VDP_C),a
         ld a,0x8E
         out (VDP_C),a
-        ld e,c                  ; DE = line address (low byte, high byte | 40h)
-        ld a,b
-        and 0x3F
+        ld a,(dc_idx)
+        ld b,a
+        and 0x60                ; line offset: (idx >> 5) * 8 lines * 128 bytes = (idx & 60h) << 5
+        rrca
+        rrca
+        rrca
         or 0x40
         ld d,a
+        ld a,b
+        and 31                  ; byte offset: (idx & 31) * 3
+        ld c,a
+        add a,a
+        add a,c
+        ld e,a
         ld hl,CBUF
         ld c,VDP_D
         ld b,8
@@ -238,8 +255,20 @@ draw_cell:
         jr nc,.nx
         inc d
 .nx:    djnz .row
-        ret
-.copy:  ld bc,(dc_addr)         ; HMMM (VRAM -> VRAM, 6 x 8 dots) from the last drawn cell
+.hit:   ld a,(dc_idx)           ; HMMM: slot -> cell
+        ld b,a
+        and 31
+        ld c,a
+        add a,a
+        add a,c
+        add a,a                 ; (idx & 31) * 6 = x of the slot (dots)
+        ld (CMDBLK),a
+        ld a,b
+        and 0x60
+        rrca
+        rrca                    ; (idx >> 5) * 8 = y of the slot inside page 3 (low byte; the high byte is 3)
+        ld (CMDBLK + 2),a
+        ld bc,(dc_addr)
         ld a,c
         and 0x7F
         add a,a
@@ -259,6 +288,22 @@ draw_cell:
         ld hl,CMDBLK
         ld bc,0x0F00 + 0x9B
         otir
+        ret
+
+; atlas_inval: A = glyph whose image changed: forget its atlas slots
+atlas_inval:
+        ld hl,TAGS
+        ld b,128
+        ld c,a
+.l:     ld a,(hl)
+        cp c
+        jr nz,.n
+        inc hl
+        ld (hl),0xFF
+        dec hl
+.n:     inc hl
+        inc hl
+        djnz .l
         ret
 
 flush_dirty:                    ; draw the cells flagged in DIRTYMAP (the queue DQ is only a hint now): at most a budget per call so an animated glyph
@@ -364,6 +409,15 @@ chr_init:
         ld (CMDBLK + 10),a      ; NY
         ld a,0xD0
         ld (CMDBLK + 14),a      ; HMMM
+        ld a,3
+        ld (CMDBLK + 3),a       ; SY high byte: the atlas lives in page 3 (lines 768..1023)
+        ld hl,TAGS              ; atlas empty
+        ld b,128
+.tg:    ld (hl),0
+        inc hl
+        ld (hl),0xFF
+        inc hl
+        djnz .tg
         ld hl,CCACHE            ; empty conversion cache (all zero = blank glyph -> blank glyph)
         ld de,CCACHE + 1
         ld bc,111
@@ -849,7 +903,9 @@ chr_conv_one:                   ; convert glyph chr_cur
         add hl,de
         ex de,hl
         pop hl
-        jp conv_cached
+        call conv_cached
+        ld a,(chr_cur)
+        jp atlas_inval
 
 ; conv_cached: HL = source glyph (8 rows), DE = destination: conv_glyph with a small cache of recent conversions (animated glyphs alternate between a few shapes)
 conv_cached:
