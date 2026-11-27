@@ -114,7 +114,10 @@ isr_hook:                       ; H.KEYI: the BIOS has saved the registers; read
         ld a,(pg_cnt)
         inc a
         ld (pg_cnt),a
-        cp 3
+        push hl
+        ld hl,pg_period
+        cp (hl)
+        pop hl
         jr c,.n
         xor a
         ld (pg_cnt),a
@@ -383,8 +386,8 @@ chr_flag:
         ld a,(hl)
         or a
         ret nz
-        ld a,l                  ; in page mode the animated glyph is not redrawn: its phases are pre-drawn in the 3 pages
-        cp ANIMG
+        ld a,(anim_g)           ; in page mode the animated glyph is not redrawn: its phases are pre-drawn in the 3 pages
+        cp l
         jr nz,.go
         ld a,(pages_on)
         or a

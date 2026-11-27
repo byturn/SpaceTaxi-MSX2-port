@@ -141,8 +141,8 @@ draw_cell:                      ; (char, colour) -> 6x8 image: kept in the atlas
         ld (dc_idx),a
         ld e,0
         jp cell_copy
-.paged: ld a,c
-        cp ANIMG
+.paged: ld a,(anim_g)
+        cp c
         jr z,.anim
         call atlas_get
         ld (dc_idx),a
@@ -165,7 +165,8 @@ draw_cell:                      ; (char, colour) -> 6x8 image: kept in the atlas
         ld hl,dc_col
         add a,(hl)
         ld b,a
-        ld c,ANIMG
+        ld a,(anim_g)
+        ld c,a
         call atlas_get
         ld (dc_idx),a
         pop de
@@ -238,6 +239,10 @@ atlas_get:
         ld l,a
         ld h,0
         ld de,animphase
+        add hl,de
+        ld a,(anim_tab)
+        ld e,a
+        ld d,0
         add hl,de
 .hl:    ld de,CBUF
         ld iyl,8
@@ -365,7 +370,7 @@ pages_decide:
         ld hl,SCR
         ld bc,1000
         ld d,16
-.c:     ld a,ANIMG
+.c:     ld a,(anim_g)
         cpir
         jr nz,.off
         dec d
@@ -1146,13 +1151,30 @@ load_level:
         ret nc
         ld (curlevel),a
         ld e,a
-        ld c,0
-        cp 22                   ; TELEPORTS fills the screen with the animated glyph $67
-        jr nz,.noarm
+        ld c,0                  ; page mode levels: TELEPORTS ($67, 4 frames per cycle) and ELECTROIDS (conveyor $7C, 8 steps per cycle)
+        cp 22
+        jr nz,.nw
+        ld hl,0x6700 + 3
+        ld de,0
         inc c
-.noarm: ld a,c
+        jr .arm
+.nw:    cp 1
+        jr nz,.arm
+        ld hl,0x7C00 + 6
+        ld de,24
+        inc c
+.arm:   ld a,c
         ld (pages_arm),a
+        or a
+        jr z,.noarm
+        ld a,h
+        ld (anim_g),a
+        ld a,l
+        ld (pg_period),a
         ld a,e
+        ld (anim_tab),a
+.noarm: ld a,(curlevel)
+        ld e,a
         ld d,0
         ld l,a
         ld h,0

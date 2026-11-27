@@ -122,4 +122,6 @@ pages_arm       equ PV + 0xFE           ; 1 = the loaded level wants page mode (
 pg_cnt          equ PV + 0xFF           ; frames since the last page flip
 PGCUR           equ 0xC1D0              ; page shown now
 dc_slot         equ 0xC1D1              ; atlas slot being looked up
-ANIMG           equ 0x67                ; the animated pattern (barrier / teleport field)
+anim_g          equ 0xC1D2              ; glyph animated in page mode ($67 TELEPORTS, $7C ELECTROIDS)
+anim_tab        equ 0xC1D3              ; offset of its 3 phase images in animphase (24 bytes per glyph)
+pg_period       equ 0xC1D4              ; frames per displayed page
