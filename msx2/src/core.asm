@@ -94,6 +94,8 @@ boot:
         ld (0xFD9B),hl
         ld a,0xC9
         ld (0xFD9E),a           ; H.TIMI -> ret (the BIOS would scan the keyboard; we read the matrix ourselves)
+        ld hl,SND_INIT          ; sound state and the PSG
+        call snd_far
         ld a,BANK_ENGINE
         call set_bank2
         ld bc,0                 ; invariant of the translated code: B = D = 0 (X lives in C, Y in E)
@@ -108,7 +110,6 @@ isr_hook:                       ; H.KEYI: the BIOS has saved the registers; read
         ld a,(frames)
         inc a
         ld (frames),a
-        call snd_tick
         ld a,(pages_on)         ; page mode: show the next of the 3 pages every 3 frames (the ISR only runs while frame_sync waits: no VDP access is interrupted)
         or a
         jr z,.n
@@ -138,58 +139,46 @@ isr_hook:                       ; H.KEYI: the BIOS has saved the registers; read
         ld a,(anim_pal)
         or a
         jr z,.n
-        call pal_step
+        ld hl,SND_PAL           ; the rainbow palette step lives in the sound bank
+        call snd_far
 .n:     pop af
         ret
 
-; snd_tick (ISR, every vblank): the sound bank turns the SID shadow into PSG registers
-snd_tick:
+; snd_far: HL = routine in the sound bank (8000h..); page 2 is restored
+snd_far:
         ld a,(bank2)
         push af
         ld a,BANK_SND
         ld (BANK_REG_P2),a
-        call 0x8003
+        call .j
         pop af
         ld (BANK_REG_P2),a
         ret
+.j:     jp (hl)
 
-; pal_step (ISR, once per page flip): the 4 conveyor rows (palette entries 10 12 13 15) step through the rainbow
-pal_step:
-        ld a,(pal_phase)
-        inc a
-        and 7
-        ld (pal_phase),a
-        ld e,a
-        ld d,0
-.pl:    ld hl,pal_idx
-        ld c,d
-        ld b,0
-        add hl,bc
-        ld a,(hl)
-        out (VDP_C),a
-        ld a,0x90
-        out (VDP_C),a
-        ld a,d
-        add a,a
-        add a,e
-        and 7
-        add a,a
-        ld c,a
-        ld hl,pal_seq
-        add hl,bc
-        ld a,(hl)
-        out (VDP_P),a
-        inc hl
-        ld a,(hl)
-        out (VDP_P),a
-        inc d
-        ld a,d
-        cp 4
-        jr nz,.pl
+; the music calls of the translated engine (SID music driver replaced by the sound bank): A = song, registers are free but B = D = 0 afterwards
+music_play_sel:                 ; the engine stored the song number at $CB01 (self-modified LDA #n)
+        ld a,(MUS + 1)
+music_play:
+        ld (snd_song),a
+        ld hl,SND_PLAY
+        jr snd_ret
+plat_stop_music:
+        ld hl,SND_STOP
+snd_ret:
+        call snd_far
+snd_zero:
+        ld bc,0
+        ld de,0
         ret
-pal_idx:
-        db 10,12,13,15
-        include "palseq.inc"
+plat_wait_song:                 ; wait for the end of the song (one frame per call of plat_wait_vblank)
+        call plat_wait_vblank
+        ld a,(snd_playing)
+        or a
+        jr nz,plat_wait_song
+        jr snd_zero
+
+
 
 set_bank2:                      ; A = bank for page 2 (8000h-BFFFh)
         ld (bank2),a
@@ -657,6 +646,8 @@ plat_wait_vblank:
         push hl
         ld hl,P2_FRAME_SYNC
         call p2_call
+        ld hl,SND_TICK
+        call snd_far
         pop hl
         pop de
         pop bc
@@ -682,11 +673,7 @@ plat_delay:                     ; the C64 busy delay is X * ~1280 cycles (about 
 
 plat_raster_off:
 plat_sid_init:
-plat_wait_song:                 ; waiting for the end of the song: no music yet
-plat_stop_music:
 music_init:
-music_play:
-music_play_sel:
 voice_speak:
         ret
 
@@ -797,7 +784,6 @@ core_end:
         include "embinit.inc"
         include "collmap.inc"
 
-        DISPLAY "core data end: ", $
         ASSERT $ <= 0x7F00
 
         org 0x7F00

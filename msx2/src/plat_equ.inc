@@ -141,3 +141,10 @@ logo_col        equ 0xC1DF              ; colour of the title logo (C64 colour; 
 bar_tog         equ 0xC1DE              ; the barrier glyph animation is shown every second step only
 LOGO_PAL        equ 13                  ; palette entry (= C64 colour 13, unused on the title) that carries the logo colour
 BANK_SND        equ 10                  ; sound: SID shadow -> PSG (snd.asm)
+snd_song        equ 0xF2B0              ; song number handed to the sound bank
+snd_playing     equ 0xF2B1              ; 1 = a song is playing (the engine waits for it to end)
+SND_TICK        equ 0x8003              ; routines of the sound bank (jump table)
+SND_PLAY        equ 0x8006
+SND_STOP        equ 0x8009
+SND_PAL         equ 0x800C
+SND_INIT        equ 0x8000

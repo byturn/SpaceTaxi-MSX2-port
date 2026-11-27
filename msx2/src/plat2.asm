@@ -489,6 +489,8 @@ pages_decide:
         out (VDP_C),a
         ret
 
+pal_idx:
+        db 10,12,13,15
 ; pal_restore: palette entries 10 12 13 15 back to their normal colours
 pal_restore:
         ld hl,pal_idx

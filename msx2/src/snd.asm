@@ -8,13 +8,19 @@
 
         org 0x8000
         jp snd_init                     ; +0
-        jp snd_update                   ; +3
+        jp snd_tick                     ; +3  once per frame sync of the engine: music events, then the SID shadow -> PSG
+        jp snd_play                     ; +6  song number in snd_song
+        jp snd_stop                     ; +9
+        jp pal_step                     ; +12 the rainbow palette step of ELECTROIDS (called by the ISR)
 
 SNDV    equ 0xF280                      ; 3 voices x 8 bytes: +0 level, +1 state (0 idle 1 attack 2 decay 3 sustain 4 release), +2 gate, +3,4 last SID frequency, +5,6 its period
 snd_mix equ SNDV + 24                   ; PSG mixer under construction
 snd_np  equ SNDV + 25                   ; noise period of the last noise voice (0 = none)
 snd_v   equ SNDV + 26                   ; current voice
 snd_mv  equ SNDV + 27                   ; master volume
+mus_ptr equ SNDV + 28                   ; word: next event record of the song
+mus_cnt equ SNDV + 30                   ; ticks until it
+mus_acc equ SNDV + 31                   ; 50 Hz tick generator on 60 Hz machines
 
 PSG_A   equ 0xA0
 PSG_D   equ 0xA1
@@ -25,6 +31,9 @@ snd_init:
         ld bc,27
         ld (hl),0
         ldir
+        xor a
+        ld (snd_playing),a
+        ld (snd_song),a
         ld c,0
 .s:     ld a,c
         out (PSG_A),a
@@ -344,6 +353,145 @@ divk:   push ix
 .fin:   pop bc
         pop ix
         ret
+
+
+; ---- music: the rendered event streams (tools/render_music.py) replayed into the SID shadow at the C64 jiffy rate (50 ticks per second)
+snd_tick:
+        ld a,(snd_playing)
+        or a
+        jr z,.u
+        ld a,(pal_pal)                  ; 50 Hz: a tick per frame; 60 Hz: 5 ticks per 6 frames
+        or a
+        jr nz,.t
+        ld a,(mus_acc)
+        add a,5
+        cp 6
+        jr c,.sv
+        sub 6
+        ld (mus_acc),a
+        jr .t
+.sv:    ld (mus_acc),a
+        jr .u
+.t:     call mus_step
+.u:     jp snd_update
+
+mus_step:
+        ld a,(mus_cnt)
+        or a
+        jr z,.fire
+        dec a
+        ld (mus_cnt),a
+        ret
+.fire:  ld hl,(mus_ptr)
+        ld a,(hl)                       ; dt of this record was consumed: the record is (dt, reg, value)
+        inc hl
+        ld b,(hl)                       ; register
+        inc hl
+        ld c,(hl)                       ; value
+        inc hl
+        ld a,b
+        cp 0xFF
+        jr z,.end
+        cp 0x1E
+        jr z,.nop
+        push hl
+        ld hl,SID
+        ld e,b
+        ld d,0
+        add hl,de
+        ld (hl),c
+        pop hl
+.nop:   ld (mus_ptr),hl
+        ld a,(hl)                       ; dt of the next record
+        ld (mus_cnt),a
+        or a
+        jr z,.fire
+        ret
+.end:   xor a
+        ld (snd_playing),a
+        ret
+
+snd_play:
+        ld a,(snd_song)
+        and 7
+        add a,a
+        ld l,a
+        ld h,0
+        ld de,song_tab
+        add hl,de
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        ex de,hl                        ; HL = event stream
+        ld a,(hl)                       ; dt of the first record
+        ld (mus_cnt),a
+        ld (mus_ptr),hl
+        xor a
+        ld (mus_acc),a
+        ld hl,SID                       ; the C64 driver starts from silent voices
+        ld de,SID + 1
+        ld bc,20
+        ld (hl),0
+        ldir
+        ld a,1
+        ld (snd_playing),a
+        ld a,(mus_cnt)
+        or a
+        ret nz
+        jp mus_step_first
+
+mus_step_first:
+        jp mus_step.fire
+
+snd_stop:
+        xor a
+        ld (snd_playing),a
+        ld hl,SID + 4                   ; gates off
+        res 0,(hl)
+        ld hl,SID + 11
+        res 0,(hl)
+        ld hl,SID + 18
+        res 0,(hl)
+        ret
+
+; pal_step (called by the ISR, once per page flip): the 4 conveyor rows (palette entries 10 12 13 15) step through the rainbow
+pal_step:
+        ld a,(pal_phase)
+        inc a
+        and 7
+        ld (pal_phase),a
+        ld e,a
+        ld d,0
+.pl:    ld hl,pal_idx
+        ld c,d
+        ld b,0
+        add hl,bc
+        ld a,(hl)
+        out (VDP_C),a
+        ld a,0x90
+        out (VDP_C),a
+        ld a,d
+        add a,a
+        add a,e
+        and 7
+        add a,a
+        ld c,a
+        ld hl,pal_seq
+        add hl,bc
+        ld a,(hl)
+        out (VDP_P),a
+        inc hl
+        ld a,(hl)
+        out (VDP_P),a
+        inc d
+        ld a,d
+        cp 4
+        jr nz,.pl
+        ret
+pal_idx:
+        db 10,12,13,15
+        include "palseq.inc"
+        include "musicdata.inc"
 
         ALIGN 16
 atk_tab:                                ; level increase per frame (60 Hz) for the SID attack times 2 8 16 24 38 56 68 80 100 250 500 800 1000 3000 5000 8000 ms
