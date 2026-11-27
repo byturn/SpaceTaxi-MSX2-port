@@ -1,0 +1,1 @@
+after time 20 { set f [open "D:/MSX/__work/_spacetaxi/msx2/build/peek.txt" w]; set d [dict create]; for {set i 0} {$i<1000} {incr i} { if {[peek [expr {0xC400+$i}]] != 0x20} { dict incr d [expr {[peek [expr {0xC800+$i}]] & 15}] } }; puts $f $d; close $f; exit }

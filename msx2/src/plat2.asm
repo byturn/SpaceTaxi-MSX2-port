@@ -106,6 +106,7 @@ frame_sync:                     ; wait for the next vblank, then bring the scree
         ld (last_frame),a
         xor a
         ld (coll_valid),a       ; the collision registers are recomputed on the next read
+        call logo_palette       ; the title logo colour is a palette entry
         call update_sprites     ; sprite tables first: they must be written during the vblank, not while the beam is drawing
         ld a,(chr_any)
         or a
@@ -160,7 +161,12 @@ draw_cell:                      ; (char, colour) -> 6x8 image: kept in the atlas
         ld hl,SCR
         add hl,de
         ld c,(hl)               ; C = char
-        ld a,c                  ; the blinking indicator cells (10, 11 of rows 23, 24 showing glyph $68) are always drawn dark grey: a sprite lights them
+        ld a,c
+        cp 0x84                 ; the title logo: its colour is the palette entry LOGO_PAL
+        jr nz,.n84
+        ld b,LOGO_PAL
+        jr .nf
+.n84:   ld a,c                  ; the blinking indicator cells (10, 11 of rows 23, 24 showing glyph $68) are always drawn dark grey: a sprite lights them
         cp 0x68
         jr nz,.nf
         ld a,d
@@ -1007,6 +1013,36 @@ chr_update:
         ld a,(chr_n)            ; the flagged glyphs are in CHRLIST
         or a
         ret z
+        ld hl,CHRLIST           ; the barrier glyph ($67) animates at half speed: every second change is dropped (that is half the redraws)
+        ld a,(chr_n)
+        ld b,a
+        ld a,0x67
+.fb:    cp (hl)
+        jr z,.bar
+        inc hl
+        djnz .fb
+        jr .nobar
+.bar:   ld a,(bar_tog)
+        xor 1
+        ld (bar_tog),a
+        jr z,.nobar
+        xor a
+        ld (CHRFLAG + 0x67),a
+        ld a,(chr_n)
+        dec a
+        ld (chr_n),a
+        ld e,a
+        ld d,0
+        push hl
+        ld hl,CHRLIST
+        add hl,de
+        ld a,(hl)               ; the last entry takes the place of the dropped one
+        pop hl
+        ld (hl),a
+        ld a,(chr_n)
+        or a
+        ret z
+.nobar: ld a,(chr_n)
         ld (chr_found),a
         ld a,(CHRLIST)
         ld (chr_one),a
@@ -1271,6 +1307,11 @@ s_mod:  db "TAXI/MOD/"
 load_level:
         cp 25
         ret nc
+        push af
+        xor a
+        ld (logo_col),a         ; no title logo any more
+        call logo_restore
+        pop af
         ld (curlevel),a
         ld e,a
         xor a
@@ -1748,6 +1789,40 @@ muse_update:
 
         ALIGN 16
 c64msx: db 0,4,3,5,6,7,2,1,8,9,10,11,12,13,14,15   ; C64 colour -> MSX palette entry (tools/mkrom.py C64_TO_MSX)
+
+; logo_palette: palette entry LOGO_PAL <- the colour the title logo has been given (logo_col bit 7 = changed)
+logo_palette:
+        ld a,(logo_col)
+        bit 7,a
+        ret z
+        and 0x7F
+        ld (logo_col),a
+        ld hl,c64msx
+        add a,l
+        ld l,a
+        ld a,(hl)               ; MSX palette entry of that C64 colour
+        jr pal_copy
+
+; logo_restore: the palette entry LOGO_PAL back to its normal colour (a level starts)
+logo_restore:
+        ld a,LOGO_PAL
+        ; falls through: copy the normal colour of entry A
+pal_copy:                       ; A = palette entry whose colour is copied to LOGO_PAL
+        add a,a
+        ld e,a
+        ld d,0
+        ld hl,pal_tab
+        add hl,de
+        ld a,LOGO_PAL
+        out (VDP_C),a
+        ld a,0x90
+        out (VDP_C),a
+        ld a,(hl)
+        out (VDP_P),a
+        inc hl
+        ld a,(hl)
+        out (VDP_P),a
+        ret
 
 ; panel_sprites: the two blinking indicators of the status panel as sprites on the planes after the game's sprites (colour = pnl_top / pnl_bot, 0 = off)
 panel_sprites:

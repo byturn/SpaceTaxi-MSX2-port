@@ -500,7 +500,25 @@ dirty_hl:
         ld a,l
         cp 0xE8
         jp nc,.pop              ; >= 1000: sprite pointer area etc.
-.ok:    ld a,d                  ; the blinking indicators of the status panel (cells 10, 11 of rows 23 and 24, colour RAM): sprites switched on and off
+.ok:    ld a,d                  ; colour RAM writes of the title logo cells ($84) set the palette entry of the logo: no redraw
+        cp 4
+        jr c,.ok1
+        push hl
+        ld bc,SCR
+        add hl,bc
+        ld a,(hl)
+        cp 0x84
+        jr nz,.nl
+        ld bc,COL - SCR
+        add hl,bc
+        ld a,(hl)
+        and 15
+        or 0x80
+        ld (logo_col),a
+        pop hl
+        jp .pop
+.nl:    pop hl
+        ld a,d                  ; the blinking indicators of the status panel (cells 10, 11 of rows 23 and 24, colour RAM): sprites switched on and off
         cp 4
         jr c,.ok1
         ld a,h
@@ -767,6 +785,7 @@ core_end:
         include "embinit.inc"
         include "collmap.inc"
 
+        DISPLAY "core data end: ", $
         ASSERT $ <= 0x7F00
 
         org 0x7F00
