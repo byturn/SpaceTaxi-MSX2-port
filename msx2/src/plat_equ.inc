@@ -26,7 +26,7 @@ CH6             equ PLAT_RAM + 0x300    ; 256 chars x 8 rows, 1 byte per row (6 
 FBUF            equ PLAT_RAM + 0xB00    ; lazily loaded data file (title / logo), 2 KB, 256-aligned
 FBUF_H          equ FBUF >> 8
 PLAT_END        equ FBUF + 0x800
-PLAT_STACK      equ 0xF300
+PLAT_STACK      equ 0xF380
 
 ; ---- platform variables in the PV block (C300h-C3FFh)
 bank2           equ PV + 0              ; page-2 bank currently selected
@@ -125,3 +125,7 @@ dc_slot         equ 0xC1D1              ; atlas slot being looked up
 anim_g          equ 0xC1D2              ; glyph animated in page mode ($67 TELEPORTS, $7C ELECTROIDS)
 anim_tab        equ 0xC1D3              ; offset of its 3 phase images in animphase (24 bytes per glyph)
 pg_period       equ 0xC1D4              ; frames per displayed page
+anim_pal        equ 0xC1D5              ; 1 = the animated glyph's cells take their colour from rotating palette entries (ELECTROIDS conveyors)
+pal_cnt         equ 0xC1D6              ; frames since the last palette step
+pal_phase       equ 0xC1D7              ; rainbow phase 0..7
+ANIMMAP         equ 0xF200              ; 125 bytes: 1 bit per cell = the cell already shows the animated glyph in all 3 pages (palette animated levels)

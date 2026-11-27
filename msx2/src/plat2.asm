@@ -117,6 +117,31 @@ frame_sync:                     ; wait for the next vblank, then bring the scree
 ; ------------------------------------------------------------------------------------------------ cell drawing
 ; DE = cell offset (0..999): draw the 6x8 glyph SCR[off] in color COL[off] (4 bits per dot, black background) at the cell's VRAM address.
 draw_cell:                      ; (char, colour) -> 6x8 image: kept in the atlas (VRAM page 3, 128 slots, direct mapped, tags in TAGS), cells are HMMM copies of it.
+        ld a,(anim_pal)         ; palette animated level: a cell that already shows the animated glyph (its colour is a palette entry) needs no redraw
+        or a
+        jr z,.go
+        ld hl,SCR
+        add hl,de
+        ld a,(anim_g)
+        cp (hl)
+        push de
+        call animmap_addr
+        jr nz,.notanim
+        ld b,a
+        and (hl)
+        jr z,.setbit
+        pop de                  ; already drawn
+        ret
+.setbit: ld a,b
+        or (hl)
+        ld (hl),a
+        pop de
+        jr .go
+.notanim: cpl
+        and (hl)
+        ld (hl),a
+        pop de
+.go:
         ld h,d                  ; In page mode (levels with a heavy pattern animation) every cell goes to the 3 display pages, the animated glyph in its 3 phases.
         ld l,e
         add hl,hl
@@ -152,8 +177,25 @@ draw_cell:                      ; (char, colour) -> 6x8 image: kept in the atlas
         call cell_copy
         ld e,2
         jp cell_copy
-.anim:  ld a,b
-        ld (dc_col),a
+.anim:  ld a,(anim_pal)
+        or a
+        ld a,b
+        jr z,.nopal
+        ld bc,(dc_addr)         ; palette animated: the colour is the palette entry of the cell's row
+        ld a,c
+        rlca
+        ld a,b
+        rla
+        rrca
+        rrca
+        rrca
+        and 31
+        ld e,a
+        ld d,0
+        ld hl,anim_rowpal
+        add hl,de
+        ld a,(hl)
+.nopal: ld (dc_col),a
         ld e,0
 .al:    push de
         ld a,e                  ; colour | (phase + 1) << 4: the key of the phase image in the atlas
@@ -177,6 +219,31 @@ draw_cell:                      ; (char, colour) -> 6x8 image: kept in the atlas
         ld a,e
         cp 3
         jr nz,.al
+        ret
+
+; animmap_addr: DE = cell offset -> HL = byte of ANIMMAP, A = bit mask (Z flag set = the cell does not show the animated glyph: see the caller's compare)
+animmap_addr:
+        push af                 ; keep the caller's compare result (Z)
+        ld h,d
+        ld l,e
+        srl h
+        rr l
+        srl h
+        rr l
+        srl h
+        rr l
+        ld bc,ANIMMAP
+        add hl,bc
+        ld a,e
+        and 7
+        ld b,a
+        ld a,0x80
+        jr z,.m
+.s:     srl a
+        djnz .s
+.m:     ld b,a
+        pop af                  ; flags of the compare back
+        ld a,b
         ret
 
 ; atlas_get: B = colour (+ 16 * (phase + 1) for the animated glyph), C = char -> A = atlas slot holding the image (rendered now if it is not there yet)
@@ -380,10 +447,16 @@ pages_decide:
         jr nz,.c
 .off:   xor a
         ld (pages_on),a
+        call pal_restore
         jr .set
 .on:    ld a,1
         ld (pages_on),a
-.set:   xor a
+.set:   ld hl,ANIMMAP
+        ld de,ANIMMAP + 1
+        ld bc,124
+        ld (hl),0
+        ldir
+        xor a
         ld (PGCUR),a
         ld (pg_cnt),a
         ld a,0x1F               ; R#2: display page 0
@@ -391,6 +464,37 @@ pages_decide:
         ld a,0x82
         out (VDP_C),a
         ret
+
+; pal_restore: palette entries 10 12 13 15 back to their normal colours
+pal_restore:
+        ld hl,pal_idx
+        ld b,4
+.r:     ld a,(hl)
+        inc hl
+        push hl
+        push bc
+        out (VDP_C),a
+        ld c,a
+        ld a,0x90
+        out (VDP_C),a
+        ld a,c
+        add a,a
+        ld e,a
+        ld d,0
+        ld hl,pal_tab
+        add hl,de
+        ld a,(hl)
+        out (VDP_P),a
+        inc hl
+        ld a,(hl)
+        out (VDP_P),a
+        pop bc
+        pop hl
+        djnz .r
+        ret
+
+anim_rowpal:                    ; ELECTROIDS: cell row -> palette entry of that conveyor row
+        db 0,0,0,0,0,10,0,0,0,12,0,0,0,13,0,0,0,15,0,0,0,0,0,0,0,0,0,0,0,0,0,0
 
 ; atlas_inval: A = glyph whose image changed: forget its atlas slots
 atlas_inval:
@@ -1151,6 +1255,9 @@ load_level:
         ret nc
         ld (curlevel),a
         ld e,a
+        xor a
+        ld (anim_pal),a
+        ld a,e
         ld c,0                  ; page mode levels: TELEPORTS ($67, 4 frames per cycle) and ELECTROIDS (conveyor $7C, 8 steps per cycle)
         cp 22
         jr nz,.nw
@@ -1163,6 +1270,8 @@ load_level:
         ld hl,0x7C00 + 6
         ld de,24
         inc c
+        ld a,1
+        ld (anim_pal),a
 .arm:   ld a,c
         ld (pages_arm),a
         or a

@@ -134,8 +134,50 @@ isr_hook:                       ; H.KEYI: the BIOS has saved the registers; read
         out (VDP_C),a
         ld a,0x82
         out (VDP_C),a
+        ld a,(anim_pal)
+        or a
+        jr z,.n
+        call pal_step
 .n:     pop af
         ret
+
+; pal_step (ISR, once per page flip): the 4 conveyor rows (palette entries 10 12 13 15) step through the rainbow
+pal_step:
+        ld a,(pal_phase)
+        inc a
+        and 7
+        ld (pal_phase),a
+        ld e,a
+        ld d,0
+.pl:    ld hl,pal_idx
+        ld c,d
+        ld b,0
+        add hl,bc
+        ld a,(hl)
+        out (VDP_C),a
+        ld a,0x90
+        out (VDP_C),a
+        ld a,d
+        add a,a
+        add a,e
+        and 7
+        add a,a
+        ld c,a
+        ld hl,pal_seq
+        add hl,bc
+        ld a,(hl)
+        out (VDP_P),a
+        inc hl
+        ld a,(hl)
+        out (VDP_P),a
+        inc d
+        ld a,d
+        cp 4
+        jr nz,.pl
+        ret
+pal_idx:
+        db 10,12,13,15
+        include "palseq.inc"
 
 set_bank2:                      ; A = bank for page 2 (8000h-BFFFh)
         ld (bank2),a
@@ -445,17 +487,33 @@ dirty_hl:
         sub SCR >> 8
         cp 8
         jr nc,.out
-        and 3                   ; SCR (C4-C7) and COL (C8-CB) share the cell index
         push hl
         push bc
         push de
+        ld a,h
+        sub SCR >> 8
+        ld d,a                  ; D = block 0..7 (4..7: colour RAM)
+        and 3                   ; SCR (C4-C7) and COL (C8-CB) share the cell index
         ld h,a                  ; HL = cell offset 0..1023
         cp 3
         jr c,.ok
         ld a,l
         cp 0xE8
         jr nc,.pop              ; >= 1000: sprite pointer area etc.
-.ok:    ld c,l                  ; bitmap: byte = off >> 3, bit = off & 7
+.ok:    ld a,(anim_pal)         ; palette animated cells: their colour writes need no redraw
+        or a
+        jr z,.ok2
+        ld a,d
+        cp 4
+        jr c,.ok2
+        push hl
+        ld bc,SCR
+        add hl,bc
+        ld a,(anim_g)
+        cp (hl)
+        pop hl
+        jr z,.pop
+.ok2:   ld c,l                  ; bitmap: byte = off >> 3, bit = off & 7
         ld b,h
         srl b
         rr c
