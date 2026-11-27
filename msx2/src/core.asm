@@ -553,10 +553,7 @@ hw_rd_joy:                      ; C64 PRA: bit0 up, bit1 down, bit2 left, bit3 r
         ex af,af'
         ld a,h
         ret
-hw_rd_collide_ss:
-hw_rd_collide_sb:
-        ld a,0                  ; no collisions yet (the software collision test comes with the sprite code)
-        ret
+        include "collide.asm"
 hw_rd_sid_rnd:                  ; SID oscillator 3: any pseudo random byte (R register)
         ld a,r
         ret
@@ -611,6 +608,7 @@ core_end:
 ; ---- data tables of the core
         include "maptab.inc"
         include "embinit.inc"
+        include "collmap.inc"
         ASSERT $ <= 0x7F00
 
         org 0x7F00

@@ -66,3 +66,23 @@ muse_want       equ PV + 0x73
 gsrc            equ PV + 0x78           ; 8 bytes: hole glyph of an inverse-video box
 conv_dst        equ PV + 0x80           ; word: destination of the glyph being converted
 gsrcp           equ PV + 0x82           ; word: source of the glyph being converted
+BANK_COLL       equ 9                   ; sprite shapes for the software collision
+
+; ---- software collision (collide.asm), PV block
+CVT             equ PV + 0x90           ; 8 entries x 8 bytes: [0] active, [1,2] x0 = X - 24 (signed), [3,4] ytop = Y - 50 (signed), [5,6] shape address, [7] multicolor
+coll_ss         equ PV + 0xD0
+coll_sb         equ PV + 0xD1
+coll_valid      equ PV + 0xD2
+cv_bank         equ PV + 0xD3
+rowA            equ PV + 0xD4           ; 24-bit sprite rows (MSB first), 4 bytes each (the 4th is spare for the 32-bit shifts)
+rowB            equ PV + 0xD8
+cv_yy           equ PV + 0xDC           ; screen line of the current row
+cv_res          equ PV + 0xDD
+cv_cell         equ PV + 0xDE           ; word: cell row offset (row * 40)
+cv_i            equ PV + 0xE0
+cv_j            equ PV + 0xE1
+cv_dx           equ PV + 0xE2           ; word
+cv_dy           equ PV + 0xE4           ; word
+cv_r            equ PV + 0xE6
+cv_k            equ PV + 0xE7
+

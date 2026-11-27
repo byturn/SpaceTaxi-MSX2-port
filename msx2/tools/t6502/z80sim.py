@@ -8,7 +8,8 @@ class Z80:
     def __init__(self, mem):
         self.m = mem
         self.a = self.f = self.b = self.c = self.d = self.e = self.h = self.l = 0
-        self.ixh = self.ixl = 0
+        self.ixh = self.ixl = self.iyh = self.iyl = 0
+        self.forced_ix = False
         self.sp = 0xFF00
         self.pc = 0
         self.a2 = self.f2 = 0
@@ -139,19 +140,37 @@ class Z80:
         return [not f & Z_, bool(f & Z_), not f & C_, bool(f & C_), not f & PV_, bool(f & PV_), not f & S_, bool(f & S_)][cc]
 
     def step(self):
+        if self.m[self.pc] == 0xFD:              # IY instructions run as IX ones with the register pairs swapped
+            self.pc = (self.pc + 1) & 0xFFFF
+            self.ixh, self.iyh = self.iyh, self.ixh
+            self.ixl, self.iyl = self.iyl, self.ixl
+            self.forced_ix = True
+            try:
+                self._step()
+            finally:
+                self.ixh, self.iyh = self.iyh, self.ixh
+                self.ixl, self.iyl = self.iyl, self.ixl
+                self.forced_ix = False
+        else:
+            self._step()
+
+    def _step(self):
         op = self.fetch()
         ix = False
         self.ixa = None                          # address of the (ix+d) operand if the instruction has one
-        if op == 0xDD:
+        if self.forced_ix:                       # FD prefix: IY and IX were swapped by step(), the opcode is the real one
+            ix = True
+            self.forced_ix = False
+        elif op == 0xDD:
             ix = True
             op = self.fetch()
-            if op == 0xCB:
-                d = self.fetch()
-                d = d - 256 if d > 127 else d
-                op2 = self.fetch()
-                self.ixa = (self.ix + d) & 0xFFFF
-                self.cb_op(op2, self.ixa)
-                return
+        if ix and op == 0xCB:
+            d = self.fetch()
+            d = d - 256 if d > 127 else d
+            op2 = self.fetch()
+            self.ixa = (self.ix + d) & 0xFFFF
+            self.cb_op(op2, self.ixa)
+            return
         x, y, z = op >> 6, (op >> 3) & 7, op & 7
         p, q = y >> 1, y & 1
         if ix and ((x == 1 and (y == 6 or z == 6) and op != 0x76) or (x == 2 and z == 6) or (x == 0 and z in (4, 5, 6) and y == 6)):
@@ -160,9 +179,10 @@ class Z80:
             self.ixa = (self.ix + d) & 0xFFFF
         if x == 1:
             if op == 0x76: raise RuntimeError('halt')
-            self.setr(y, self.getr(z, ix), ix)
+            rix = ix and self.ixa is None          # (ix+d) forms use the real H / L as the other operand
+            self.setr(y, self.getr(z, rix), rix)
         elif x == 2:
-            self.alu(y, self.getr(z, ix))
+            self.alu(y, self.getr(z, ix and self.ixa is None))
         elif x == 0:
             if z == 0:
                 if y == 0: pass
@@ -231,7 +251,9 @@ class Z80:
                     v = self.pop()
                     if p == 0: self.setrp(0, v)
                     elif p == 1: self.setrp(1, v)
-                    elif p == 2: self.hl = v
+                    elif p == 2:
+                        if ix: self.ix = v
+                        else: self.hl = v
                     else: self.a, self.f = v >> 8, v & 0xFF
                 elif p == 0: self.pc = self.pop()
                 elif p == 2: self.pc = self.hl
@@ -253,7 +275,7 @@ class Z80:
                     self.pc = nn
             elif z == 5:
                 if q == 0:
-                    v = (self.bc, self.de, self.hl, self.a << 8 | self.f)[p]
+                    v = (self.bc, self.de, self.ix if ix else self.hl, self.a << 8 | self.f)[p]
                     self.push(v)
                 elif p == 0:
                     nn = self.fetch16()
@@ -283,6 +305,16 @@ class Z80:
             r = -v
             self.f = self.szf(r, N_ | (C_ if v else 0))
             self.a = r & 0xFF
+        elif op in (0x42, 0x52, 0x62, 0x72):         # SBC HL,rr
+            v = self.getrp((op >> 4) & 3) if op != 0x62 else self.hl
+            r = self.hl - v - (self.f & C_)
+            self.f = (S_ if r & 0x8000 else 0) | (Z_ if (r & 0xFFFF) == 0 else 0) | N_ | (C_ if r < 0 else 0)
+            self.hl = r
+        elif op in (0x4A, 0x5A, 0x6A, 0x7A):         # ADC HL,rr
+            v = self.getrp((op >> 4) & 3)
+            r = self.hl + v + (self.f & C_)
+            self.f = (S_ if r & 0x8000 else 0) | (Z_ if (r & 0xFFFF) == 0 else 0) | (C_ if r > 0xFFFF else 0)
+            self.hl = r
         elif op in (0x43, 0x53, 0x63, 0x73):         # LD (nn),rr
             self.ww(self.fetch16(), self.getrp((op >> 4) & 3))
         elif op in (0x4B, 0x5B, 0x6B, 0x7B):         # LD rr,(nn)
@@ -308,5 +340,11 @@ class Z80:
             if addr is not None: self.wb(addr, r)
             else: self.setr(z, r)
             self.f = self.szf(r, nc)
+        elif x == 1:                             # BIT y,r
+            self.f = (self.f & C_) | H_ | (0 if (v >> y) & 1 else (Z_ | PV_)) | (S_ if y == 7 and v & 0x80 else 0)
+        elif x == 2 or x == 3:                   # RES / SET
+            r = (v & ~(1 << y)) if x == 2 else (v | (1 << y))
+            if addr is not None: self.wb(addr, r)
+            else: self.setr(z, r)
         else:
             raise RuntimeError('cb %02X' % op)

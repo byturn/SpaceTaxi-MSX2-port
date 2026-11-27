@@ -109,6 +109,8 @@ frame_sync:                     ; wait for the next vblank, then bring the scree
         cp b
         jr z,.wl
         ld (last_frame),a
+        xor a
+        ld (coll_valid),a       ; the collision registers are recomputed on the next read
         ld a,(chr_any)
         or a
         call nz,chr_update
