@@ -843,7 +843,8 @@ update_sprites:
         xor a
         ld (muse_want),a
         ld (spr_slot),a
-        ld (PNEXT),a            ; planes are handed out in slot order from plane 0: everything not used stays hidden
+        ld (PNEXT),a
+        ld (PHI),a              ; PHI = pass number            ; planes are handed out in slot order from plane 0: everything not used stays hidden
         ld hl,SATTR
         ld b,32
 .pf:    ld (hl),0xD9
@@ -931,7 +932,17 @@ update_sprites:
         ld (CURN),a
         or a
         jp z,.off
-        ld hl,PNEXT
+        ld b,a
+        ld a,(PHI)              ; pass 0: records of two or more planes, pass 1: single plane records (they get the planes behind)
+        or a
+        ld a,b
+        jr nz,.pass1
+        cp 2
+        jp c,.next
+        jr .go
+.pass1: cp 2
+        jp nc,.next
+.go:    ld hl,PNEXT
         ld b,(hl)
         add a,b
         cp 33
@@ -1103,17 +1114,16 @@ update_sprites:
         ld (spr_slot),a
         cp 8
         jp nz,.slot
-        ld a,(PNEXT)            ; the first unused plane ends the sprite list
-        cp 32
-        jr nc,.nt
-        ld l,a
-        ld h,0
-        add hl,hl
-        add hl,hl
-        ld de,SATTR
-        add hl,de
-        ld (hl),0xD8
-.nt:    ld a,1                  ; attribute table -> VRAM
+        ld a,(PHI)
+        or a
+        jr nz,.passes_done
+        inc a
+        ld (PHI),a
+        xor a
+        ld (spr_slot),a
+        jp .slot
+.passes_done:
+        ld a,1                  ; attribute table -> VRAM
         ld b,14
         call vdp_reg
         ld hl,SPR_ATTR

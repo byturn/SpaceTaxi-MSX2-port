@@ -90,3 +90,4 @@ PNEXT           equ SPRRAM + 0xD8       ; next free hardware plane while distrib
 CURN            equ SPRRAM + 0xD9       ; number of planes of the record being handled
 SBASE           equ SPRRAM + 0xE0       ; 8 bytes: first plane each slot was uploaded to
 XPAIR           equ SPRRAM + 0xDA       ; 1 = second plane pair of the current record is placed 16 dots to the right
+PHI             equ SPRRAM + 0xDB       ; lowest plane taken by single plane records (they are handed out downwards from 32)
