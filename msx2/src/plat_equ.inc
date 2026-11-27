@@ -117,3 +117,9 @@ dc_addr         equ PV + 0xFA           ; word: VRAM address of the cell being d
 CMDBLK          equ 0xC1C0              ; 15 bytes: VDP command registers R#32..R#46 for HMMM cell copies
 dc_idx          equ PV + 0xFC           ; atlas slot of the cell being drawn
 TAGS            equ 0xF100              ; 128 x (char, colour) tags of the atlas slots (colour 0FFh = empty)
+pages_on        equ PV + 0xFD           ; 1 = page mode: cells go to display pages 0..2, the ISR flips the display page
+pages_arm       equ PV + 0xFE           ; 1 = the loaded level wants page mode (decided when the screen is redrawn completely)
+pg_cnt          equ PV + 0xFF           ; frames since the last page flip
+PGCUR           equ 0xC1D0              ; page shown now
+dc_slot         equ 0xC1D1              ; atlas slot being looked up
+ANIMG           equ 0x67                ; the animated pattern (barrier / teleport field)

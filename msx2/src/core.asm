@@ -108,6 +108,29 @@ isr_hook:                       ; H.KEYI: the BIOS has saved the registers; read
         ld a,(frames)
         inc a
         ld (frames),a
+        ld a,(pages_on)         ; page mode: show the next of the 3 pages every 3 frames (the ISR only runs while frame_sync waits: no VDP access is interrupted)
+        or a
+        jr z,.n
+        ld a,(pg_cnt)
+        inc a
+        ld (pg_cnt),a
+        cp 3
+        jr c,.n
+        xor a
+        ld (pg_cnt),a
+        ld a,(PGCUR)
+        inc a
+        cp 3
+        jr c,.pg
+        xor a
+.pg:    ld (PGCUR),a
+        rrca                    ; R#2 = page * 20h + 1Fh
+        rrca
+        rrca
+        add a,0x1F
+        out (VDP_C),a
+        ld a,0x82
+        out (VDP_C),a
 .n:     pop af
         ret
 
@@ -360,7 +383,13 @@ chr_flag:
         ld a,(hl)
         or a
         ret nz
-        ld (hl),1
+        ld a,l                  ; in page mode the animated glyph is not redrawn: its phases are pre-drawn in the 3 pages
+        cp ANIMG
+        jr nz,.go
+        ld a,(pages_on)
+        or a
+        ret nz
+.go:    ld (hl),1
         push de
         push hl
         ld a,(chr_n)

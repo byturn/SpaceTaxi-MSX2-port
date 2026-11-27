@@ -60,8 +60,9 @@ display_init:                   ; SCREEN 5, 212 lines, 16x16 sprites, palette, c
         ld a,b
         cp 16
         jr c,.p
-        ; clear VRAM 0000h-7FFFh (page 0 incl. the sprite tables)
-        xor a
+        ; clear VRAM 0000h-17FFFh: display pages 0..2 (page 0 includes the sprite tables); page 3 is the cell atlas
+        ld ixl,0
+.cp:    ld a,ixl
         ld b,14 : call vdp_reg
         ld hl,0
         call vdp_waddr
@@ -74,19 +75,11 @@ display_init:                   ; SCREEN 5, 212 lines, 16x16 sprites, palette, c
         or c
         ld a,d
         jr nz,.c0
-        ld a,1
-        ld b,14 : call vdp_reg
-        ld hl,0
-        call vdp_waddr
-        ld bc,0x4000
-        xor a
-.c1:    out (VDP_D),a
-        dec bc
-        ld d,a
-        ld a,b
-        or c
-        ld a,d
-        jr nz,.c1
+        inc ixl
+        ld a,ixl
+        cp 6
+        jr nz,.cp
+
         xor a
         ld b,14 : call vdp_reg
         jp sprite_init
@@ -120,10 +113,11 @@ frame_sync:                     ; wait for the next vblank, then bring the scree
         call flush_dirty
         jp muse_update
 
+        include "animphase.inc"
 ; ------------------------------------------------------------------------------------------------ cell drawing
 ; DE = cell offset (0..999): draw the 6x8 glyph SCR[off] in color COL[off] (4 bits per dot, black background) at the cell's VRAM address.
-draw_cell:                      ; (char, colour) -> 6x8 image: kept in the atlas (VRAM page 3, 128 slots, direct mapped, tags in TAGS), cells are HMMM copies of it
-        ld h,d                  ; BC = VRAM address of the cell's first byte
+draw_cell:                      ; (char, colour) -> 6x8 image: kept in the atlas (VRAM page 3, 128 slots, direct mapped, tags in TAGS), cells are HMMM copies of it.
+        ld h,d                  ; In page mode (levels with a heavy pattern animation) every cell goes to the 3 display pages, the animated glyph in its 3 phases.
         ld l,e
         add hl,hl
         ld bc,celltab
@@ -140,7 +134,53 @@ draw_cell:                      ; (char, colour) -> 6x8 image: kept in the atlas
         ld hl,SCR
         add hl,de
         ld c,(hl)               ; C = char
-        ld a,b                  ; slot = (char + 37 * colour) & 127
+        ld a,(pages_on)
+        or a
+        jr nz,.paged
+        call atlas_get
+        ld (dc_idx),a
+        ld e,0
+        jp cell_copy
+.paged: ld a,c
+        cp ANIMG
+        jr z,.anim
+        call atlas_get
+        ld (dc_idx),a
+        ld e,0
+        call cell_copy
+        ld e,1
+        call cell_copy
+        ld e,2
+        jp cell_copy
+.anim:  ld a,b
+        ld (dc_col),a
+        ld e,0
+.al:    push de
+        ld a,e                  ; colour | (phase + 1) << 4: the key of the phase image in the atlas
+        inc a
+        add a,a
+        add a,a
+        add a,a
+        add a,a
+        ld hl,dc_col
+        add a,(hl)
+        ld b,a
+        ld c,ANIMG
+        call atlas_get
+        ld (dc_idx),a
+        pop de
+        push de
+        call cell_copy
+        pop de
+        inc e
+        ld a,e
+        cp 3
+        jr nz,.al
+        ret
+
+; atlas_get: B = colour (+ 16 * (phase + 1) for the animated glyph), C = char -> A = atlas slot holding the image (rendered now if it is not there yet)
+atlas_get:
+        ld a,b                  ; slot = (char + 37 * key) & 127
         add a,a
         add a,a
         ld e,a
@@ -151,7 +191,7 @@ draw_cell:                      ; (char, colour) -> 6x8 image: kept in the atlas
         add a,b
         add a,c
         and 0x7F
-        ld (dc_idx),a
+        ld (dc_slot),a
         ld l,a
         ld h,0
         add hl,hl
@@ -163,15 +203,21 @@ draw_cell:                      ; (char, colour) -> 6x8 image: kept in the atlas
         inc hl
         ld a,(hl)
         cp b
-        jp z,.hit
-        dec hl
+        jr nz,.mm
+        ld a,(dc_slot)
+        ret
+.mm:    dec hl
 .miss:  ld (hl),c               ; not in the atlas: render the image, store it in the slot
         inc hl
         ld (hl),b
         ld a,b
+        and 15
         add a,a
         add a,a
         ld ixl,a                ; color * 4: index into PAIRTAB
+        ld a,b
+        cp 16
+        jr nc,.ph
         ld l,c
         ld h,0
         add hl,hl
@@ -179,7 +225,21 @@ draw_cell:                      ; (char, colour) -> 6x8 image: kept in the atlas
         add hl,hl
         ld de,CH6
         add hl,de               ; HL = glyph rows
-        ld de,CBUF
+        jr .hl
+.ph:    rrca                    ; the phase image: animphase + 8 * phase
+        rrca
+        rrca
+        rrca
+        and 15
+        dec a
+        add a,a
+        add a,a
+        add a,a
+        ld l,a
+        ld h,0
+        ld de,animphase
+        add hl,de
+.hl:    ld de,CBUF
         ld iyl,8
 .br:    ld a,(hl)
         inc hl
@@ -222,7 +282,7 @@ draw_cell:                      ; (char, colour) -> 6x8 image: kept in the atlas
         out (VDP_C),a
         ld a,0x8E
         out (VDP_C),a
-        ld a,(dc_idx)
+        ld a,(dc_slot)
         ld b,a
         and 0x60                ; line offset: (idx >> 5) * 8 lines * 128 bytes = (idx & 60h) << 5
         rrca
@@ -255,7 +315,12 @@ draw_cell:                      ; (char, colour) -> 6x8 image: kept in the atlas
         jr nc,.nx
         inc d
 .nx:    djnz .row
-.hit:   ld a,(dc_idx)           ; HMMM: slot -> cell
+        ld a,(dc_slot)
+        ret
+
+; cell_copy: HMMM from atlas slot (dc_idx) to the cell at dc_addr in display page E
+cell_copy:
+        ld a,(dc_idx)
         ld b,a
         and 31
         ld c,a
@@ -278,6 +343,8 @@ draw_cell:                      ; (char, colour) -> 6x8 image: kept in the atlas
         ld a,b
         rla
         ld (CMDBLK + 6),a
+        ld a,e                  ; destination page = high byte of DY
+        ld (CMDBLK + 7),a
 .cw:    in a,(VDP_C)            ; S#2 bit 0 = command executing
         rrca
         jr c,.cw
@@ -288,6 +355,36 @@ draw_cell:                      ; (char, colour) -> 6x8 image: kept in the atlas
         ld hl,CMDBLK
         ld bc,0x0F00 + 0x9B
         otir
+        ret
+
+; pages_decide: page mode (3 display pages, animated glyph $67 pre-drawn in its 3 phases) for levels that fill the screen with it (TELEPORTS)
+pages_decide:
+        ld a,(pages_arm)
+        or a
+        jr z,.off
+        ld hl,SCR
+        ld bc,1000
+        ld d,16
+.c:     ld a,ANIMG
+        cpir
+        jr nz,.off
+        dec d
+        jr z,.on
+        ld a,b
+        or c
+        jr nz,.c
+.off:   xor a
+        ld (pages_on),a
+        jr .set
+.on:    ld a,1
+        ld (pages_on),a
+.set:   xor a
+        ld (PGCUR),a
+        ld (pg_cnt),a
+        ld a,0x1F               ; R#2: display page 0
+        out (VDP_C),a
+        ld a,0x82
+        out (VDP_C),a
         ret
 
 ; atlas_inval: A = glyph whose image changed: forget its atlas slots
@@ -326,6 +423,7 @@ flush_dirty:                    ; draw the cells flagged in DIRTYMAP (the queue 
         sbc hl,de
         ld hl,150
         jr c,.bud
+        call pages_decide       ; a full redraw: decide how the screen is shown
         ld hl,1000
 .bud:   ld (fd_bud),hl
         ld hl,DIRTYMAP
@@ -1005,6 +1103,7 @@ load_file:
         jp load_level
 .nm:    pop hl
 .other: xor a
+        ld (pages_arm),a
         ret
 .spr:   ld de,s_spr             ; "SPRITES/x": the level sprite set (hazards) for the pointers $80+
         ld b,8
@@ -1047,6 +1146,13 @@ load_level:
         ret nc
         ld (curlevel),a
         ld e,a
+        ld c,0
+        cp 22                   ; TELEPORTS fills the screen with the animated glyph $67
+        jr nz,.noarm
+        inc c
+.noarm: ld a,c
+        ld (pages_arm),a
+        ld a,e
         ld d,0
         ld l,a
         ld h,0

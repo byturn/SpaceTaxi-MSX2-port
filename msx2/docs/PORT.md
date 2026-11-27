@@ -123,3 +123,9 @@ Known risks: pointer values stored in tables that are built at run time are not 
 * Record kind: bits 0-3 = planes used, bit 7 = second plane pair 16 dots to the right instead of 16 lines down (thrust puff on the right, frames $D1 $D2 $D5).
 * Thrust flames are C64 sprite slot 2, pointers $D1-$D8 chosen by the joystick direction (table at $6DB0), toggled every other frame.
 * Software collision: see `src/collide.asm` (header comment) and `tools/t6502/test_collide.py`.
+
+## Cell drawing and page mode (plat2.asm draw_cell)
+* Cells are never drawn pixel by pixel in the game: (char, colour) images live in an atlas in VRAM page 3 (128 direct-mapped slots, 6x8 dots each, tags in `TAGS`), a cell is an HMMM copy of its slot. A changed glyph invalidates its slots (`atlas_inval`).
+* Dirty cells are collected in `DIRTYMAP` (bitmap, 1000 bits); `flush_dirty` walks the bitmap with a budget (150 cells per frame sync, unlimited after a full redraw).
+* Page mode (`pages_on`): for levels that fill the screen with the animated glyph $67 (TELEPORTS, level W) the screen is kept in display pages 0..2, the glyph in 3 phases (tools/mkrom.py gen_animphase: the 4 phase / 4 dot period pattern becomes 3 phases / 3 dots in 6 dot cells), and the ISR flips R#2 every 3 frames. The engine's writes to CHR $67 are ignored for display (`chr_flag`). Decided when the screen is redrawn completely (`pages_decide`, needs `pages_arm` set by load_level).
+* The title logo animates glyph $84 (103 cells, 6 step cycle over 4 shapes) with the same redraw cost problem; left for later (idea: SCREEN 4 with swappable pattern generator tables).
