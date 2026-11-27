@@ -163,6 +163,10 @@ music_play:
         ld (snd_song),a
         ld hl,SND_PLAY
         jr snd_ret
+voice_speak:                    ; A = word code of the C64 speech routine ($9802): blocking, interrupts stay off
+        ld (snd_song),a
+        ld hl,SND_SPEAK
+        jr snd_ret
 plat_stop_music:
         ld hl,SND_STOP
 snd_ret:
@@ -674,7 +678,6 @@ plat_delay:                     ; the C64 busy delay is X * ~1280 cycles (about 
 plat_raster_off:
 plat_sid_init:
 music_init:
-voice_speak:
         ret
 
 ; ---- hardware reads of the translated code: the value comes back in A and the flags are exactly as they were (the carry may be live):

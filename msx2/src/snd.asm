@@ -12,6 +12,7 @@
         jp snd_play                     ; +6  song number in snd_song
         jp snd_stop                     ; +9
         jp pal_step                     ; +12 the rainbow palette step of ELECTROIDS (called by the ISR)
+        jp speak_word                  ; +15 word code in snd_song
 
 SNDV    equ 0xF280                      ; 3 voices x 8 bytes: +0 level, +1 state (0 idle 1 attack 2 decay 3 sustain 4 release), +2 gate, +3,4 last SID frequency, +5,6 its period
 snd_mix equ SNDV + 24                   ; PSG mixer under construction
@@ -491,6 +492,100 @@ pal_step:
 pal_idx:
         db 10,12,13,15
         include "palseq.inc"
+; ---- speech: the 1 bit pulse trains of the C64 (run lengths) on the PSG: channel A tone and noise off, the volume register toggles between 0 and 15
+UNITS_FRAME equ 728             ; the C64 counted 728 units of 27 us between two sync markers (one PAL frame)
+speak_word:
+        ld a,(snd_song)
+        cp 9                    ; codes below 9 only set a variable in the original
+        ret c
+        ld b,a
+        ld hl,voc_tab
+.f:     ld a,(hl)
+        or a
+        ret z                   ; unknown word
+        cp b
+        jr z,.found
+        inc hl
+        inc hl
+        inc hl
+        jr .f
+.found: inc hl
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        ex de,hl                ; HL = stream
+        ld a,7                  ; mixer: tone and noise off everywhere
+        out (PSG_A),a
+        ld a,0xBF
+        out (PSG_D),a
+        ld a,9
+        out (PSG_A),a
+        xor a
+        out (PSG_D),a
+        ld a,10
+        out (PSG_A),a
+        xor a
+        out (PSG_D),a
+        ld a,8                  ; the register that is toggled
+        out (PSG_A),a
+        ld de,0                 ; units played since the last sync marker
+        ld c,0                  ; output level
+.n:     ld a,(hl)
+        inc hl
+        cp 0xFF
+        jr z,.end
+        cp 0xFE
+        jr z,.sync
+        ld b,a
+        ld a,c
+        xor 15
+        ld c,a
+        out (PSG_D),a           ; the pulse edge
+        ld a,b                  ; units played += N + 2
+        add a,2
+        add a,e
+        ld e,a
+        jr nc,.nc
+        inc d
+.nc:    call delay              ; N units
+        jr .n
+.sync:  push hl                 ; wait for the rest of the frame (728 units)
+        ld hl,UNITS_FRAME
+        or a
+        sbc hl,de
+        jr c,.nos
+.sl:   ld a,h
+        or a
+        jr z,.last
+        ld b,255
+        call delay
+        ld a,l
+        sub 255
+        ld l,a
+        jr nc,.sl
+        dec h
+        jr .sl
+.last:  ld b,l
+        inc b
+        dec b
+        call nz,delay
+.nos:  pop hl
+        ld de,0
+        jr .n
+.end:  xor a
+        out (PSG_D),a           ; silent
+        ret
+
+; delay: B units of about 27 us (the C64 loop of the original speech routine), B > 0
+delay:  ld a,4
+.in:   dec a
+        jr nz,.in
+        nop
+        nop
+        djnz delay
+        ret
+
+        include "voicedata.inc"
         include "musicdata.inc"
 
         ALIGN 16

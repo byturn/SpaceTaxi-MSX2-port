@@ -148,3 +148,4 @@ SND_PLAY        equ 0x8006
 SND_STOP        equ 0x8009
 SND_PAL         equ 0x800C
 SND_INIT        equ 0x8000
+SND_SPEAK       equ 0x800F
