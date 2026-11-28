@@ -146,6 +146,7 @@ GCN             equ 0xF2C4              ; cells of each entry (0FFh = stale, 0FE
 GCL             equ 0xF2C8              ; 4 lists of up to 6 cell offsets (words)
 gc_busy         equ 0xF2F8              ; 1 = gc_cells is queueing cells: dirty_hl must not invalidate
 gc_rr           equ 0xF2F9              ; entry replaced next
+demo_pend       equ 0xF2FC              ; directory id of the demo recording that is copied into FBUF when the engine first reads it
 bg_c64          equ 0xF2FB              ; C64 background colour ($D021) the screen is drawn with (0 = black)
 atlas_tg        equ 0xF2FA              ; atlas: which slot of a full pair is replaced next (0 / 1)
 snd_song        equ 0xF2B0              ; song number handed to the sound bank
@@ -157,3 +158,5 @@ SND_PAL         equ 0x800C
 SND_INIT        equ 0x8000
 SND_SPEAK       equ 0x800F
 inst_on         equ 0xC1CF              ; 1 = the instructions screen is shown (VIC_MEMPTR $F6): the screen codes come from FBUF (TAXI_INST)
+
+LEVEL_INTRO_FLAG equ VARB + 0x11C        ; $721C: 1 = a demo is playing

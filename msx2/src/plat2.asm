@@ -2074,11 +2074,14 @@ file_map:
         jr z,.ok
         ld a,c
         ld (fbuf_id),a
-        cp 5                    ; the demo is never loaded on demand
         push bc
         push de
-        call nz,file_load
-        pop de
+        cp 5
+        jr z,.dm
+        call file_load
+        jr .dn
+.dm:    call demo_fetch         ; the demo recording is copied into FBUF when the engine first reads it (FBUF holds the level until the engine has copied it)
+.dn:    pop de
         pop bc
 .ok:    ld a,b
         sub d
@@ -2159,17 +2162,19 @@ demo_load:
         djnz .f
         ret
 .found: ld a,c
+        ld (demo_pend),a
+        call dir_get            ; the first 16 bytes now (the engine reads them directly), the rest when the demo is read (demo_fetch)
+        ld de,LD0 + 2
+        ld bc,14
+        ld a,BANK_DATA0
+        jp bank_ldir
+
+demo_fetch:
+        ld a,(demo_pend)
         call dir_get
         ld de,FBUF + 2
         ld a,BANK_DATA0
-        call bank_ldir
-        ld hl,FBUF + 2
-        ld de,LD0 + 2
-        ld bc,14
-        ldir
-        ld a,5
-        ld (fbuf_id),a
-        ret
+        jp bank_ldir
 demo_ids: db 'H','M','S','T'
 
 ; ------------------------------------------------------------------------------------------------ hardware sprites

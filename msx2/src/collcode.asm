@@ -172,6 +172,7 @@ cv_bg:
         ret
 
 ; cv_approx: IX = sprite -> NZ when a cell under the box of the sprite (16 dots wide, the real height of the shape: the empty rows below the art are not stored) is not blank
+cv_trim         equ tmp0 + 14           ; 1 = the taxi's shape is trimmed by 2 dots at both ends (demo: the recorded flights graze obstacles by less than the art of the port does)
 cv_r0           equ tmp0 + 10
 cv_r1           equ tmp0 + 11
 cv_c0           equ tmp0 + 12
@@ -294,7 +295,17 @@ cv_approx:
 ; sprite are all blank costs nothing per line.
 cv_k2           equ tmp0 + 8            ; rows of the shape in the current band
 cv_one:
-        ld l,(ix+5)
+        xor a
+        ld (cv_trim),a
+        ld a,(cv_i)
+        cp 1
+        jr nz,.nt
+        ld a,(LEVEL_INTRO_FLAG)
+        or a
+        jr z,.nt
+        ld a,1
+        ld (cv_trim),a
+.nt:    ld l,(ix+5)
         ld h,(ix+6)
         ld a,(hl)
         ld (cv_nrows),a
@@ -411,6 +422,16 @@ cv_row: ld hl,(cv_rowp)         ; row mask -> 24 dot window (W2 W1 W0) shifted b
         ld b,(hl)
         inc hl
         ld c,(hl)
+        ld a,(cv_trim)
+        or a
+        jr z,.nt
+        ld a,b
+        and 0x3F
+        ld b,a
+        ld a,c
+        and 0xFC
+        ld c,a
+.nt:
         ld a,b
         or c
         ret z                   ; an empty row

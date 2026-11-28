@@ -184,6 +184,8 @@ plat_wait_song:                 ; wait for the end of the song (one frame per ca
         ld a,(snd_playing)
         or a
         jr nz,plat_wait_song
+        ld hl,0x1706            ; the engine's routine ends with SID_INIT: the random generator's seeds ($7171 / $7172) start from voice 3's frequency again (the demo flights depend on it)
+        ld (VARB + 0x71),hl     ; $7171 = 06, $7172 = 17
         jr snd_zero
 
 
@@ -699,7 +701,7 @@ plat_sid_init:                  ; the engine's SID_INIT ($4092): registers 0, vo
 
 ; ---- hardware reads of the translated code: the value comes back in A and the flags are exactly as they were (the carry may be live):
 ; the caller's A/F are parked in AF', the result is built in H.
-hw_rd_joy:                      ; C64 PRA: bit0 up, bit1 down, bit2 left, bit3 right, bit4 fire (0 = pressed), bits 5-7 = 1
+hw_rd_joy:                      ; C64 PRA: bit0 up, bit1 down, bit2 left, bit3 right, bit4 fire (0 = pressed), bits 5, 6 = 1, bit 7 = 0
         ex af,af'
         push bc
         ld a,15
@@ -741,7 +743,7 @@ hw_rd_joy:                      ; C64 PRA: bit0 up, bit1 down, bit2 left, bit3 r
 .k4:    bit 0,b
         jr nz,.k5
         and 0xEF
-.k5:    or 0xE0
+.k5:    or 0x60                 ; bits 5, 6 = 1, bit 7 = 0: the idle value of CIA1 PRA on the C64 is $7F (the demo ends when PRA differs from it)
         ld h,a
         pop bc
         ex af,af'
