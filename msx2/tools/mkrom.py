@@ -226,14 +226,32 @@ def build_sprites():
         f = hz[i * 96:(i + 1) * 96]
         planes = [(0, f[:48])] + ([] if empty(f[48:]) else [(2, f[48:])])
         ents = []
-        for pos, pl in planes:
-            pat = bytes(pl[:32])
-            if pat not in setpats[S]: setpats[S].append(pat)
-            ents.append((pos, hz0 + setpats[S].index(pat), 254))      # colour id 254: the colour of the C64 slot ($D027 + slot), see plat2.asm slot_col
+        yo_h = set_top[S]
+        if n == 'Y0':           # the ambulance of MUSEWORLD (art/ambulance.txt): two planes at the same place, plane 1 white, plane 2 red / yellow by line
+            art = [ln.strip() for ln in open(os.path.join(ROOT, 'art', 'ambulance.txt'), encoding='utf-8') if ln.strip() and not ln.startswith('#')]
+            assert len(art) == 16 and all(len(r) == 16 for r in art)
+            pa, pb = bytearray(48), bytearray(48)
+            for y, row in enumerate(art):
+                assert not ('r' in row and 'y' in row), row
+                for x, ch in enumerate(row):
+                    if ch == 'w': pa[y + 16 * (x // 8)] |= 0x80 >> (x % 8)
+                    if ch in 'ry': pb[y + 16 * (x // 8)] |= 0x80 >> (x % 8)
+                pa[32 + y] = 4                      # palette entry 4 = white
+                pb[32 + y] = 1 if 'y' in row else 3  # entry 1 = yellow, 3 = red
+            planes = [(0, bytes(pa)), (0, bytes(pb))]
+            for pat in (bytes(pa[:32]), bytes(pb[:32])):
+                if pat not in setpats[S]: setpats[S].append(pat)
+            ents = [(0, hz0 + setpats[S].index(bytes(pa[:32])), cid(bytes(pa[32:48]))), (0, hz0 + setpats[S].index(bytes(pb[:32])), cid(bytes(pb[32:48])))]
+            yo_h = 5            # the last art row (the wheels) is on the line of the C64 art's last row 20
+        else:
+            for pos, pl in planes:
+                pat = bytes(pl[:32])
+                if pat not in setpats[S]: setpats[S].append(pat)
+                ents.append((pos, hz0 + setpats[S].index(pat), 254))      # colour id 254: the colour of the C64 slot ($D027 + slot), see plat2.asm slot_col
         lab = 'hrec_%s_%d' % (S, int(n[1:]))
         haz.setdefault(S, {})[int(n[1:])] = lab
-        res_rec(lab, set_top[S], ents)
-        chaz[(S, int(n[1:]))] = shape(set_top[S], [(pos, bytes(pl[:32])) for pos, pl in planes])
+        res_rec(lab, yo_h, ents)
+        chaz[(S, int(n[1:]))] = shape(yo_h, [(pos, bytes(pl[:32])) for pos, pl in planes])
     assert all(hz0 + len(v) <= 62 for v in setpats.values()), {k: len(v) for k, v in setpats.items()}
     # ---- bank 8: base patterns, hazard set patterns, dynamic data
     bank8 = bytearray(base)
