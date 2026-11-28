@@ -191,7 +191,21 @@ draw_cell:                      ; (char, colour) -> 6x8 image: kept in the atlas
         ld b,14
 .sc:    add hl,de
         ld c,(hl)               ; C = char
-        ld a,(gate_on)          ; the barrier cells of the top row are shown by sprites: the background stays blank
+        ld a,(lz_on)            ; level H: the bar glyphs are drawn as their current shape (pseudo glyph)
+        or a
+        jr z,.nlz
+        ld a,c
+        sub 0x91
+        cp 3
+        jr nc,.nlz
+        ld l,a
+        ld h,0
+        ld a,l
+        ld hl,lz_cur
+        add a,l
+        ld l,a
+        ld c,(hl)
+.nlz:   ld a,(gate_on)          ; the barrier cells of the top row are shown by sprites: the background stays blank
         or a
         jr z,.ng
         ld a,d
@@ -1376,6 +1390,139 @@ gc_clear:
         xor a
         ld (gc_busy),a
         ld (gc_rr),a
+        jp lz_reset
+
+; lz_reset: level H (LASERS): the animated bar glyphs get pseudo glyph codes $E0..$E7, one per shape (their images stay in the atlas); forget the shapes
+lz_reset:
+        ld a,(curlevel)
+        cp 7
+        ld a,0
+        jr nz,.n
+        inc a
+.n:     ld (lz_on),a
+        xor a
+        ld (lz_cnt),a
+        ld a,0x91
+        ld (lz_cur),a
+        inc a
+        ld (lz_cur + 1),a
+        inc a
+        ld (lz_cur + 2),a
+        ld a,0xE0
+        ld b,8
+.i:     push af
+        push bc
+        call atlas_inval
+        pop bc
+        pop af
+        inc a
+        djnz .i
+        ret
+
+; lz_conv: glyph chr_cur ($91..$93) of level H was redefined: find its shape among the known ones (or convert it into a new pseudo glyph), CH6[glyph] <- that image, the cells are
+; drawn with the pseudo glyph (draw_cell).  NC = done, C = the table is full (the caller converts as usual)
+lz_conv:
+        ld a,(chr_cur)
+        ld l,a
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld de,CHR
+        add hl,de
+        ld (cc_src),hl
+        ld a,(lz_cnt)
+        or a
+        jr z,.miss
+        ld b,a
+        ld de,LZSRC
+        ld c,0
+.f:     ld hl,(cc_src)
+        push de
+        push bc
+        ld b,8
+.c:     ld a,(de)
+        cp (hl)
+        jr nz,.d
+        inc de
+        inc hl
+        djnz .c
+        pop bc
+        pop de
+        ld a,c
+        jr .have
+.d:     pop bc
+        pop de
+        ld hl,8
+        add hl,de
+        ex de,hl
+        inc c
+        djnz .f
+.miss:  ld a,(lz_cnt)
+        cp 8
+        jr c,.add
+        scf
+        ret
+.add:   ld (lz_k),a
+        inc a
+        ld (lz_cnt),a
+        ld a,(lz_k)
+        ld l,a
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld de,LZSRC
+        add hl,de
+        ex de,hl
+        ld hl,(cc_src)
+        ld bc,8
+        ldir                    ; remember the shape
+        ld a,(lz_k)
+        add a,0xE0
+        ld l,a
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld de,CH6
+        add hl,de
+        ex de,hl
+        ld hl,(cc_src)
+        call conv_glyph         ; the image of the new pseudo glyph
+        ld a,(lz_k)
+.have:  ld (lz_k),a
+        add a,0xE0
+        ld l,a
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld de,CH6
+        add hl,de
+        push hl
+        ld a,(chr_cur)
+        ld l,a
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld de,CH6
+        add hl,de
+        ex de,hl
+        pop hl
+        ld bc,8
+        ldir                    ; CH6[glyph] = the image (collision and the plain draw path read it)
+        ld a,(chr_cur)
+        sub 0x91
+        ld e,a
+        ld d,0
+        ld hl,lz_cur
+        add hl,de
+        ld a,(lz_k)
+        add a,0xE0
+        ld (hl),a
+        or a
         ret
 
 ; gc_cells: A = glyph whose image changed: queue the cells that show it.  The cells of up to 4 glyphs are listed (6 cells each, GCID / GCN / GCL); a list stays valid until the
@@ -1684,7 +1831,24 @@ chr_conv_one:                   ; convert glyph chr_cur
         jr nz,.ng
         ld a,1
         ld (gate_dirty),a
-.ng:    ld a,(chr_cur)          ; DE = glyph * 8
+.ng:    ld a,(lz_on)
+        or a
+        jr z,.std
+        ld a,(chr_cur)
+        sub 0x91
+        cp 3
+        jr nc,.std
+        call lz_conv
+        ret nc
+        ld a,(chr_cur)          ; (table full: the glyph is drawn as itself again)
+        sub 0x91
+        ld e,a
+        ld d,0
+        ld hl,lz_cur
+        add hl,de
+        ld a,(chr_cur)
+        ld (hl),a
+.std:   ld a,(chr_cur)          ; DE = glyph * 8
         ld l,a
         ld h,0
         add hl,hl
@@ -1707,7 +1871,7 @@ conv_cached:
         ld (cc_src),hl
         ld (cc_dst),de
         ld ix,CCACHE
-        ld b,7
+        ld b,CC_N
 .l:     ld hl,(cc_src)
         push ix
         pop de
@@ -1748,7 +1912,7 @@ conv_cached:
         ldir
         ld a,(cc_next)
         inc a
-        cp 7
+        cp CC_N
         jr c,.nw
         xor a
 .nw:    ld (cc_next),a
@@ -1994,6 +2158,9 @@ load_level:
         call logo_restore
         pop af
         ld (curlevel),a
+        push af
+        call lz_reset
+        pop af
         ld e,a
         ld a,(cheat_on)
         or a

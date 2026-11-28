@@ -96,7 +96,8 @@ chr_one         equ PV + 0x85           ; ... and the first one
 cc_next         equ PV + 0x86           ; conversion cache: next entry to replace
 cc_src          equ PV + 0x88           ; word
 cc_dst          equ PV + 0x8A           ; word
-CCACHE          equ DIRTYMAP + 0x80     ; 7 entries x (6x... source 8 bytes + result 8 bytes) of recent glyph conversions
+CCACHE          equ DIRTYMAP + 0x80     ; CC_N entries x (source 8 bytes + result 8 bytes) of recent glyph conversions (the laser bars of level H cycle through 8 shapes)
+CC_N            equ 8
 cv_blk          equ PV + 0xE8           ; 0 = the space glyph is blank (blank cells are skipped by cv_bg)
 cv_band         equ PV + 0xE9           ; cell row last examined for the current sprite (0FFh = none)
 cv_bnb          equ PV + 0xEA           ; ... 1 = something to test there
@@ -166,3 +167,8 @@ gate_sig        equ 0xF2FF              ; MSX colour last uploaded (0FFh = none)
 GATE_PLANE      equ 22
 GATE_PAT        equ 60
 SBLK            equ SPRRAM + 0xC0       ; 8 bytes: 1 = the planes of the C64 slot are already blank (an unused slot costs nothing at the next frame sync)
+lz_on           equ SPRRAM + 0xC8       ; level H: the laser bar glyphs $91..$93 are drawn from pre-converted shape images (pseudo glyphs $E0..$E7), see lz_conv
+lz_cnt          equ SPRRAM + 0xC9       ; shapes known (0..8)
+lz_cur          equ SPRRAM + 0xCA       ; 3 bytes: the glyph code each of $91, $92, $93 is drawn with now
+lz_k            equ SPRRAM + 0xCD
+LZSRC           equ DQ + 0x80           ; 8 shapes x 8 bytes (the dirty queue is free while a level runs)
