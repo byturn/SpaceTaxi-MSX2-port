@@ -449,6 +449,18 @@ def main():
     for f in ('core_syms.inc',): open(os.path.join(SRC, f), 'w').write('')
     sprbank, sprasm, sptr, shaz, collbank = build_sprites()
     gen_sprmap(sprasm, sptr, shaz)
+    coll_org = 0x8000 + (len(collbank) + 15) // 16 * 16       # the collision code follows the tables in bank COLL
+    open(os.path.join(SRC, 'collorg.inc'), 'w').write('COLL_ORG equ 0x%04X' % coll_org + chr(10))
+    open(os.path.join(SRC, 'collsyms.inc'), 'w').write('')
+    asm('collcode.asm', os.path.join(BUILD, 'collcode.raw'), os.path.join(BUILD, 'collcode.sym'))
+    csym = open(os.path.join(BUILD, 'collcode.sym')).read()
+    lines = []
+    for nm in ('cv_gather', 'cv_bg', 'cv_ss'):
+        m = re.search(r'^%s: EQU 0x([0-9A-Fa-f]+)' % nm, csym, re.M)
+        lines.append('%s equ 0x%s' % (nm, m.group(1)[-4:]))
+    open(os.path.join(SRC, 'collsyms.inc'), 'w').write(chr(10).join(lines) + chr(10))
+    collbank = collbank + bytes(coll_org - 0x8000 - len(collbank)) + open(os.path.join(BUILD, 'collcode.bin'), 'rb').read()
+    assert len(collbank) <= BANK, len(collbank)
     asm('core.asm', os.path.join(BUILD, 'core.bin'), os.path.join(BUILD, 'core.sym'))
     syms = gen_syms(os.path.join(BUILD, 'core.sym'), 'core_syms.inc',
                     names=None)

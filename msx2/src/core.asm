@@ -802,7 +802,6 @@ core_end:
 ; ---- data tables of the core
         include "maptab.inc"
         include "embinit.inc"
-        include "collmap.inc"
 
         ASSERT $ <= 0x7F00
 

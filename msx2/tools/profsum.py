@@ -6,8 +6,8 @@ def sym(f):
         m=re.match(r'(\S+): EQU 0x([0-9A-F]+)',l)
         if m and int(m[2],16)>=0x4000 and int(m[2],16)<0xC000: d.append((int(m[2],16),m[1]))
     return sorted(d)
-S={'core':sym('core'),'plat2':sym('plat2'),'snd':sym('snd'),'hooks':sym('hooks')}
-bank={3:'plat2',10:'snd',2:'hooks'}
+S={'coll':sym('collcode'),'core':sym('core'),'plat2':sym('plat2'),'snd':sym('snd'),'hooks':sym('hooks')}
+bank={3:'plat2',10:'snd',2:'hooks',9:'coll'}
 def look(tab,pc):
     best='?'
     for a,n in tab:
