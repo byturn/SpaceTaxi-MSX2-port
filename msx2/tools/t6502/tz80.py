@@ -69,9 +69,22 @@ MODPATCH = {
                   '@mU_phg:', 'ld (LVP+0x00E4),a            ; the layer of this call'], 0x7DB1),
         0x7DBC: (['ld a,(LVP+0x00E4)', 'add a,a', 'add a,6', 'ld (LVP+0x00E3),a      ; first row of the layer'], 0x7DC1),
         0x7DDD: (['ld ixl,a', 'ld a,(LVP+0x00E4)', 'add a,a', 'add a,8', 'cp ixl      ; Z: both rows of the layer done'], 0x7DDF),
-        # the shifted cells are only written (and redrawn) when the value changes: STA ($61),Y / STA ($68),Y of the two shift routines
-        **{a_: (['ld hl,(ZP+0x%02X)' % z_, 'call mapp', 'add hl,de', 'cp (hl)', 'jr z,$+6      ; same value: nothing to draw', 'ld (hl),a', 'call dirty_hl'], a_ + 2)
-           for a_, z_ in ((0x7E1F, 0x61), (0x7E25, 0x68), (0x7E2E, 0x61), (0x7E32, 0x68), (0x7E46, 0x61), (0x7E4C, 0x68), (0x7E55, 0x61), (0x7E59, 0x68))},
+        # the two shift routines (rotate the 38 cells 1..38 of a row of the screen and of the colour RAM by one): native loops, the row pointers $61 / $68 are mapped ONCE
+        # (the 6502 loops mapped them at every access), a cell is only written (and redrawn) when its value changes
+        0x7E11: (['ld hl,(ZP+0x61)', 'call mapp', 'push hl', 'pop ix', 'ld hl,(ZP+0x68)', 'call mapp', 'push hl', 'pop iy',
+                  'push ix', 'pop hl', 'inc hl', 'ld a,(hl)', 'ld (ZP+0x63),a', 'ld b,37',
+                  '@mU_sl1:', 'inc hl', 'ld a,(hl)', 'dec hl', 'cp (hl)', 'jr z,mU_sl2', 'ld (hl),a', 'call dirty_hl', '@mU_sl2:', 'inc hl', 'djnz mU_sl1',
+                  'ld a,(ZP+0x63)', 'cp (hl)', 'jr z,mU_sl3', 'ld (hl),a', 'call dirty_hl',
+                  '@mU_sl3:', 'push iy', 'pop hl', 'inc hl', 'ld a,(hl)', 'ld (ZP+0x64),a', 'ld b,37',
+                  '@mU_sl4:', 'inc hl', 'ld a,(hl)', 'dec hl', 'cp (hl)', 'jr z,mU_sl5', 'ld (hl),a', 'call dirty_hl', '@mU_sl5:', 'inc hl', 'djnz mU_sl4',
+                  'ld a,(ZP+0x64)', 'cp (hl)', 'ret z', 'ld (hl),a', 'call dirty_hl', 'ret'], None),
+        0x7E38: (['ld hl,(ZP+0x61)', 'call mapp', 'push hl', 'pop ix', 'ld hl,(ZP+0x68)', 'call mapp', 'push hl', 'pop iy',
+                  'push ix', 'pop hl', 'ld de,38', 'add hl,de', 'ld a,(hl)', 'ld (ZP+0x63),a', 'ld b,37',
+                  '@mU_sr1:', 'dec hl', 'ld a,(hl)', 'inc hl', 'cp (hl)', 'jr z,mU_sr2', 'ld (hl),a', 'call dirty_hl', '@mU_sr2:', 'dec hl', 'djnz mU_sr1',
+                  'ld a,(ZP+0x63)', 'cp (hl)', 'jr z,mU_sr3', 'ld (hl),a', 'call dirty_hl',
+                  '@mU_sr3:', 'push iy', 'pop hl', 'ld de,38', 'add hl,de', 'ld a,(hl)', 'ld (ZP+0x64),a', 'ld b,37',
+                  '@mU_sr4:', 'dec hl', 'ld a,(hl)', 'inc hl', 'cp (hl)', 'jr z,mU_sr5', 'ld (hl),a', 'call dirty_hl', '@mU_sr5:', 'dec hl', 'djnz mU_sr4',
+                  'ld a,(ZP+0x64)', 'cp (hl)', 'ret z', 'ld (hl),a', 'call dirty_hl', 'ret'], None),
     },
 }
 # special reads of hardware registers: address -> z80 lines leaving the value in A
