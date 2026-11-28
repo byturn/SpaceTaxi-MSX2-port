@@ -2058,7 +2058,11 @@ update_sprites:
         jr z,.wn
         cp 0xDD
         jr nz,.nw
-.wn:    ld a,1
+.wn:    xor a                   ; no collisions in this scene: the results of the frame are zero (coll_valid = the engine reads them as they are)
+        ld (coll_ss),a
+        ld (coll_sb),a
+        inc a
+        ld (coll_valid),a
         jr .ws
 .nw:    xor a
 .ws:    ld hl,warp_on
