@@ -152,8 +152,13 @@ cv_bg:
         ld hl,cv_sbm
         and (hl)
         jr z,.next
-        call cv_one
-        jr z,.next
+        ld a,(cv_i)
+        cp 1
+        jr z,.pr
+        call cv_approx          ; everything but the taxi: the cells under the box of the shape
+        jr .rs
+.pr:    call cv_one             ; the taxi: dot exact
+.rs:    jr z,.next
         ld a,(cv_i)
         ld hl,coll_sb
         or (hl)
@@ -164,6 +169,125 @@ cv_bg:
         add a,a
         ld (cv_i),a
         jp nz,.s
+        ret
+
+; cv_approx: IX = sprite -> NZ when a cell under the box of the sprite (16 dots wide, the real height of the shape: the empty rows below the art are not stored) is not blank
+cv_r0           equ tmp0 + 10
+cv_r1           equ tmp0 + 11
+cv_c0           equ tmp0 + 12
+cv_c1           equ tmp0 + 13
+cv_approx:
+        ld a,(cv_blk)
+        or a
+        jp nz,.hit              ; a visible space glyph: every cell counts
+        ld l,(ix+5)
+        ld h,(ix+6)
+        ld e,(hl)               ; rows of the shape
+        ld d,0
+        ld l,(ix+3)
+        ld h,(ix+4)             ; top line
+        add hl,de
+        dec hl                  ; bottom line
+        bit 7,h
+        jp nz,.no
+        ld a,h
+        or a
+        jr nz,.cb
+        ld a,l
+        cp 200
+        jr c,.b1
+.cb:    ld a,199
+.b1:    rrca
+        rrca
+        rrca
+        and 0x1F
+        ld (cv_r1),a
+        ld l,(ix+3)
+        ld h,(ix+4)
+        bit 7,h
+        jr z,.t1
+        xor a
+        jr .t2
+.t1:    ld a,h
+        or a
+        jp nz,.no
+        ld a,l
+        cp 200
+        jp nc,.no
+        rrca
+        rrca
+        rrca
+        and 0x1F
+.t2:    ld (cv_r0),a
+        ld l,(ix+1)             ; x (-18..239): first and last cell column from the tables
+        ld h,(ix+2)
+        ld de,18 + DIV6Q
+        add hl,de
+        ld a,(hl)
+        sub 3
+        jp p,.c0
+        xor a
+.c0:    ld (cv_c0),a
+        ld l,(ix+1)
+        ld h,(ix+2)
+        ld de,33
+        add hl,de               ; x + 15 + 18
+        ld a,h                  ; at most 257 (the end of the tables)
+        or a
+        jr z,.in
+        dec a
+        jr nz,.cl2
+        ld a,l
+        cp 2
+        jr c,.in
+.cl2:   ld hl,257
+.in:    ld de,DIV6Q
+        add hl,de
+        ld a,(hl)
+        sub 3
+        cp 40
+        jr c,.c1
+        ld a,39
+.c1:    ld (cv_c1),a
+        ld hl,cv_c0
+        sub (hl)
+        jp c,.no
+        inc a
+        ld c,a                  ; columns
+        ld a,(cv_r0)
+.rl:    ld l,a                  ; HL = SCR + row * 40 + first column
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld d,h
+        ld e,l
+        add hl,hl
+        add hl,hl
+        add hl,de
+        ld de,SCR
+        add hl,de
+        ld a,(cv_c0)
+        ld e,a
+        ld d,0
+        add hl,de
+        ld b,c
+.cl:    ld a,(hl)
+        cp 0x20
+        jr nz,.hit
+        inc hl
+        djnz .cl
+        ld a,(cv_r0)
+        inc a
+        ld (cv_r0),a
+        ld hl,cv_r1
+        cp (hl)
+        jr c,.rl
+        jr z,.rl
+.no:    xor a
+        ret
+.hit:   ld a,1
+        or a
         ret
 
 ; cv_one: IX = sprite -> NZ when one of its dots touches a dot of a background glyph.  The shape is walked band by band (cell rows of 8 lines): a band whose cells under the
