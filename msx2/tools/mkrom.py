@@ -87,6 +87,9 @@ def gen_syms(symfile, out, names=None):
 SPR_SETS = 'CEFGKMPRWY'
 
 
+TITLE_CREDIT = 'MSX2 Conversion Byturn 2026'
+
+
 def build_sprites():
     """Frame records for the hardware sprites: [kind][yoff][48 bytes per plane: 32 pattern + 16 line colors], kind bit k = plane 4*slot+k used.
     yoff = rows the art must move down so that its LAST row sits on the last row of the C64 sprite (feet / wheels on the ground); the art files
@@ -362,6 +365,8 @@ def main():
     for a0, a1, txt in ((0x5379, 0x5395, None), (0x5396, 0x53A4, None), (0x5435, 0x544E, None), (0x544F, 0x545D, None), (0x4624, 0x463E, 'DEMO, PRESS A KEY TO EXIT')):
         new_t = (txt or '').ljust(a1 - a0)[:a1 - a0].encode('ascii')
         c64[a0 - 0x4000:a1 - 0x4000] = new_t
+    ha, hd = load_prg('HISCORES_TAXI')                                                        # the disk's default high score table (the engine image holds leftover source text at $4A89)
+    c64[ha - 0x4000:ha - 0x4000 + len(hd)] = hd
     core[0x10:len(c64)] = c64[0x10:]                                                         # keep the 16 header bytes of core.asm
     # --- bank 1: engine
     eng = ['        include "plat_equ.inc"', '        include "core_syms.inc"', '        DEVICE NOSLOT64K', '        org 0x8000', 'eng_vec:']
@@ -396,6 +401,15 @@ def main():
     files = []
     for name in ('TAXI_CHAR', 'TAXI_TITLE', 'SPACE_TAXI', 'TAXI_INST', 'TAXI_END', 'DEMO_H', 'DEMO_M', 'DEMO_S', 'DEMO_T'):
         a, d = load_prg(name)
+        if name == 'TAXI_TITLE':
+            d = bytearray(d)          # credit line in the blank row 17 of the title screen (the title font: lower case = codes 1..26, capitals = $41..$5A)
+            txt = TITLE_CREDIT
+            c0 = (40 - len(txt)) // 2
+            for k, ch in enumerate(txt):
+                code = 0x20 if ch == ' ' else (0x30 + ord(ch) - 48 if ch.isdigit() else (0x41 + ord(ch) - 65 if ch.isupper() else 1 + ord(ch) - 97))
+                d[17 * 40 + c0 + k] = code
+                if ch != ' ': d[1000 + 17 * 40 + c0 + k] = 0xFC
+            d = bytes(d)
         files.append(d)
     d4 = bytearray()
     addr = 0x8000 + 4 * len(files)

@@ -52,6 +52,10 @@ PATCH = {
     0x5D3D: (['ld a,0xEA', 'ld (ZP+0x11),a        ; drive check result: START_FLAG_2 ($16) + ZP $11 must be 0 (no drive in the port)', 'ret'], None),
     0x5EB3: (['; drive check enable (STA $5CBD,X with X=$80 patches $5D3D): not needed, there is no drive'], 0x5EB6),
     0x62B3: (['jp plat_exit        ; was JMP ($A000): BASIC cold start'], None),
+    # busy loops that poll the joystick without a frame wait (the C64 shows the screen by itself, here the screen is only refreshed by a frame sync):
+    0x4CF8: (['ld a,0x01          ; high score screen, PRESS FIRE text colour: black on the C64 (light blue background); the background is black here'], 0x4CFA),
+    0x4CFD: (['call plat_wait_vblank', 'call hw_rd_joy      ; high score screen: wait for fire'], 0x4D00),
+    0x5006: (['call plat_wait_vblank', 'call hw_rd_joy'], 0x5009),
 }
 # special reads of hardware registers: address -> z80 lines leaving the value in A
 HW_READ = {0xD011: ['call hw_rd_d011'], 0xD012: ['call hw_rd_d012'], 0xD019: ['call hw_rd_d019'],
@@ -84,6 +88,8 @@ def region(a):
 
 LAB = labels()
 mem = image('A')
+_a, _d = load_prg('HISCORES_TAXI')                           # the default high score table of the disk (the engine image holds leftover source text there)
+mem[_a:_a + len(_d)] = _d
 ENG_ROOTS = [0x4000] + [mem[a + 1] | mem[a + 2] << 8 for a in range(0x4000, 0x4060, 3) if mem[a] == 0x4C] + [0x5E9F] + \
     [int(x, 16) for x in open(os.path.join(GHS, 'entries.txt')).read().split()] + [0x477A] + [a for a in range(0x4000, 0x4033, 3) if mem[a] == 0x4C]     # menu loop (called from a patch), engine vector table
 
