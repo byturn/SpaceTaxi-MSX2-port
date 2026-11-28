@@ -408,7 +408,8 @@ cv_bandflags:
         ld (cv_flags),a
         ret
 
-; ---- cv_ss: sprite-sprite collision bits -> coll_ss
+; ---- cv_ss: sprite-sprite collision bits -> coll_ss.  Only the pairs with the taxi (slot 0) are tested: the engine reads bit 0 (the taxi touched something) and the bits of the
+; sprites it touched; pairs of two other sprites are not computed
 cv_ss:
         xor a
         ld (coll_ss),a
@@ -597,9 +598,4 @@ cv_ss:
         or (hl)
         ld (hl),a
         jr .nj
-.ni:    ld a,(cv_i)
-        inc a
-        ld (cv_i),a
-        cp 7
-        jp nz,.i
-        ret
+.ni:    ret                     ; only the taxi (slot 0) against the others: O(n)
