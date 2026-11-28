@@ -141,6 +141,11 @@ logo_col        equ 0xC1DF              ; colour of the title logo (C64 colour; 
 bar_tog         equ 0xC1DE              ; the barrier glyph animation is shown every second step only
 LOGO_PAL        equ 13                  ; palette entry (= C64 colour 13, unused on the title) that carries the logo colour
 BANK_SND        equ 10                  ; sound: SID shadow -> PSG (snd.asm)
+GCID            equ 0xF2C0              ; glyph cell cache (plat2.asm gc_cells): glyph ids of 4 entries (0FFh = free)
+GCN             equ 0xF2C4              ; cells of each entry (0FFh = stale, 0FEh = more than 6: not listed)
+GCL             equ 0xF2C8              ; 4 lists of up to 6 cell offsets (words)
+gc_busy         equ 0xF2F8              ; 1 = gc_cells is queueing cells: dirty_hl must not invalidate
+gc_rr           equ 0xF2F9              ; entry replaced next
 snd_song        equ 0xF2B0              ; song number handed to the sound bank
 snd_playing     equ 0xF2B1              ; 1 = a song is playing (the engine waits for it to end)
 SND_TICK        equ 0x8003              ; routines of the sound bank (jump table)

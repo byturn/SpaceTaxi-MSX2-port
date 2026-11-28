@@ -606,27 +606,37 @@ pal_restore:
 anim_rowpal:                    ; ELECTROIDS: cell row -> palette entry of that conveyor row
         db 0,0,0,0,0,10,0,0,0,12,0,0,0,13,0,0,0,15,0,0,0,0,0,0,0,0,0,0,0,0,0,0
 
-; atlas_inval: A = glyph whose image changed: forget its atlas slots
-atlas_inval:
-        ld hl,TAGS
-        ld b,128
+atlas_inval:                    ; the slots of glyph A are (A + 37 * key) & 127 for the keys = colour (0..15), the animated glyph also has phase images (keys up to 79)
         ld c,a
-.l:     ld a,(hl)
+        ld a,(anim_g)
+        cp c
+        ld b,16
+        jr nz,.go
+        ld b,80
+.go:    ld a,c
+.k:     and 0x7F
+        ld e,a
+        ld d,0
+        ld hl,TAGS
+        add hl,de
+        add hl,de
+        ld a,(hl)
         cp c
         jr nz,.n
         inc hl
         ld (hl),0xFF
-        dec hl
-.n:     inc hl
-        inc hl
-        djnz .l
+.n:     ld a,e
+        add a,37
+        djnz .k
         ret
 
 flush_dirty:                    ; draw the cells flagged in DIRTYMAP (the queue DQ is only a hint now): at most a budget per call so an animated glyph
         ld a,0xFF               ; with hundreds of cells does not freeze the game; a big change (level start) is drawn in one go
         ld (dc_chr),a           ; the cell cache of draw_cell is stale (glyphs may have changed)
         ld (dc_col),a
-        ld a,(dq_n)
+        ld hl,(dirty_cnt)
+        ld a,h
+        or l
         ld hl,dq_full
         or (hl)
         ld hl,fd_pend
@@ -643,6 +653,7 @@ flush_dirty:                    ; draw the cells flagged in DIRTYMAP (the queue 
         sbc hl,de
         ld hl,150
         jr c,.bud
+        call gc_clear           ; the screen was (re)loaded: no cached cell lists
         call pages_decide       ; a full redraw: decide how the screen is shown
         ld hl,1000
 .bud:   ld (fd_bud),hl
@@ -1219,6 +1230,140 @@ wave_step:
         djnz .row
         ret
 
+; gc_clear: forget the cached cell lists (a screen was loaded)
+gc_clear:
+        ld hl,GCID
+        ld de,GCID + 1
+        ld bc,3
+        ld (hl),0xFF
+        ldir
+        xor a
+        ld (gc_busy),a
+        ld (gc_rr),a
+        ret
+
+; gc_cells: A = glyph whose image changed: queue the cells that show it.  The cells of up to 4 glyphs are listed (6 cells each, GCID / GCN / GCL); a list stays valid until the
+; screen gets a write of that glyph (gc_inval in dirty_hl, which is cheap), so an animation of a glyph with few cells does not search the whole screen at every step.
+gc_cells:
+        ld c,a
+        ld a,1
+        ld (gc_busy),a
+        ld hl,GCID
+        ld b,0
+.f:     ld a,(hl)
+        cp c
+        jr z,.hit
+        inc hl
+        inc b
+        ld a,b
+        cp 4
+        jr c,.f
+        ld hl,GCID              ; not cached: a free entry or the next one
+        ld b,0
+.mf:    ld a,(hl)
+        cp 0xFF
+        jr z,.set
+        inc hl
+        inc b
+        ld a,b
+        cp 4
+        jr c,.mf
+        ld a,(gc_rr)
+        ld b,a
+        inc a
+        and 3
+        ld (gc_rr),a
+        ld hl,GCID
+        ld e,b
+        ld d,0
+        add hl,de
+.set:   ld (hl),c
+        jr .scan
+.hit:   ld a,b                  ; cached: valid list?
+        add a,GCN & 0xFF
+        ld l,a
+        ld h,GCN >> 8
+        ld a,(hl)
+        cp 0xFE
+        jr nc,.scan             ; stale (0FFh) or too many cells (0FEh): search the screen
+        or a
+        jr z,.done
+        ld e,a                  ; n cells of the list
+        ld a,b
+        add a,a
+        add a,b
+        add a,a
+        add a,a                 ; 12 * entry
+        add a,GCL & 0xFF
+        ld l,a
+        ld h,GCL >> 8
+.q:     ld c,(hl)
+        inc hl
+        ld b,(hl)
+        inc hl
+        push hl
+        push de
+        ld hl,SCR
+        add hl,bc
+        call dirty_hl
+        pop de
+        pop hl
+        dec e
+        jr nz,.q
+.done:  xor a
+        ld (gc_busy),a
+        ret
+.scan:  ld a,b                  ; B = entry: search the screen and record the cells
+        ld e,a
+        ld d,0
+        ld ix,GCN
+        add ix,de
+        ld a,b
+        add a,a
+        add a,b
+        add a,a
+        add a,a
+        ld e,a
+        ld iy,GCL
+        add iy,de
+        ld (ix+0),0
+        ld hl,SCR
+        ld bc,1000
+.cp:    ld a,(ix-4)             ; GCID of the entry
+        cpir
+        jr nz,.done
+        push bc
+        push hl
+        dec hl                  ; the cell
+        ld a,(ix+0)
+        cp 6
+        jr nc,.over
+        push hl
+        ld de,-SCR
+        add hl,de               ; its offset
+        ex de,hl
+        ld a,(ix+0)
+        add a,a
+        ld c,a
+        ld b,0
+        push iy
+        pop hl
+        add hl,bc
+        ld (hl),e
+        inc hl
+        ld (hl),d
+        inc (ix+0)
+        pop hl
+        jr .nq
+.over:  ld (ix+0),0xFE
+.nq:    call dirty_hl
+        pop hl
+        pop bc
+        ld a,b
+        or c
+        jr nz,.cp
+        jr .done
+
 chr_cur         equ tmp0 + 8
 chr_update:
         xor a
@@ -1305,30 +1450,31 @@ chr_update:
         or a
         jr nz,.scan
         jr .fin
-.scan:  ld hl,SCR               ; queue the cells showing the glyphs with ONE pass over the screen
-        ld bc,1000
-        ld a,(chr_found)
-        cp 1
-        jr nz,.many
-        ld a,(chr_one)          ; the usual case: one glyph (an animation): look for it with CPIR
-        cp 0x84
-        jr z,.wave              ; the title logo (103 cells): redrawn as a wave over the next frames (wave_step)
-.cp:    cpir
-        jr nz,.fin
-        push bc
-        push hl
-        dec hl
-        call dirty_hl
-        pop hl
-        pop bc
-        ld a,b
-        or c
+.scan:  ld a,(chr_ovf)           ; queue the cells showing the changed glyphs
+        or a
+        jr nz,.manyall
+        ld a,(chr_n)
+        cp 5
+        jr nc,.manyall
+        or a
         jr z,.fin
-        ld a,(chr_one)
-        jr .cp
-.wave:  ld a,1
+        ld b,a
+        ld hl,CHRLIST
+.gl:    ld a,(hl)
+        cp 0x84
+        jr nz,.gc
+        ld a,1                  ; the title logo (103 cells): redrawn as a wave over the next frames (wave_step)
         ld (wave_req),a
+        jr .gn
+.gc:    push hl
+        push bc
+        call gc_cells           ; a few glyphs (an animation): their cells from the cache (or one search of the screen)
+        pop bc
+        pop hl
+.gn:    inc hl
+        djnz .gl
         jr .fin
+.manyall: ld hl,SCR             ; many glyphs: ONE pass over the screen
 .many:  ld d,CHRFLAG >> 8      ; several glyphs: one pass over the screen, 4 cells per round (this is the hot loop of levels with several animated glyphs)
         ld b,250
 .s4:    ld e,(hl)
@@ -1688,6 +1834,9 @@ cheat_lv:
 load_level:
         cp 25
         ret nc
+        push af
+        call gc_clear
+        pop af
         call cheat_lv           ; test cheat: CTRL + a letter key A..Y held while a level loads selects that level
         push af
         xor a
@@ -1933,6 +2082,7 @@ SLOTCAP:        db 4,2,4,2,2,2,2,2              ; planes of each slot
 DYNWIN:         db 0,0xFF,4,0xFF,0xFF,0xFF,0xFF,0xFF   ; pattern number of the explosion window of the slot (0FFh = none)
 
 sprite_init:
+        call gc_clear
         ld hl,SPRRAM
         ld de,SPRRAM + 1
         ld bc,0xFF

@@ -8,7 +8,7 @@ after time 38.2 [list press 8 0x20 0.2]
 after time 39.5 [list press 8 0x80 1.0]
 after time 41.5 [list press 8 0x10 1.0]
 set ::log {}
-proc arm {} { debug set_bp 0x8873 {} {
+proc arm {} { debug set_bp 0x88C4 {} {
   set n [peek 0xC3EB]; set l {}
   for {set i 0} {$i<$n} {incr i} { lappend l [format %02X [peek [expr {0xDDF0+$i}]]] }
   lappend ::log "n=$n g=$l anim_g=[format %02X [peek 0xC1D2]] pages=[peek 0xC3FD] pal=[peek 0xC1D5] ovf=[peek [expr {0xC300+0xEC}]]" } }

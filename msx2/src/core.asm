@@ -476,6 +476,26 @@ chr_mark:
 
         ALIGN 8
 dbit:   db 0x80,0x40,0x20,0x10,8,4,2,1
+; gc_inval: A = char written into the screen: its cached list of cells (plat2.asm gc_cells) is stale
+gc_inval:
+        ld hl,GCID
+        cp (hl)
+        jr z,.i
+        inc l
+        cp (hl)
+        jr z,.i
+        inc l
+        cp (hl)
+        jr z,.i
+        inc l
+        cp (hl)
+        ret nz
+.i:     ld a,l
+        add a,4                 ; GCN = GCID + 4
+        ld l,a
+        ld (hl),0xFF
+        ret
+
 ; dirty_hl: HL = Z80 address that was just written; if it is a screen/color RAM cell (< 1000) it is queued for redrawing.
 ; Preserves everything including flags.
 dirty_hl:
@@ -487,40 +507,44 @@ dirty_hl:
         push hl
         push bc
         push de
-        ld a,h
+        cp 4
+        jr nc,.col
+        ; ---- a write into the screen RAM
+        ld a,(gc_busy)          ; the cached cell list of the glyph written (if any) is stale
+        or a
+        jr nz,.s1
+        push hl
+        ld a,(hl)
+        call gc_inval
+        pop hl
+.s1:    ld a,h
         sub SCR >> 8
-        ld d,a                  ; D = block 0..7 (4..7: colour RAM)
-        and 3                   ; SCR (C4-C7) and COL (C8-CB) share the cell index
         ld h,a                  ; HL = cell offset 0..1023
         cp 3
-        jr c,.ok
+        jr c,.q
         ld a,l
         cp 0xE8
         jp nc,.pop              ; >= 1000: sprite pointer area etc.
-.ok:    ld a,d                  ; colour RAM writes of the title logo cells ($84) set the palette entry of the logo: no redraw
-        cp 4
-        jr c,.ok1
-        push hl
-        ld bc,SCR
-        add hl,bc
-        ld a,(hl)
-        cp 0x84
-        jr nz,.nl
-        ld bc,COL - SCR
-        add hl,bc
-        ld a,(hl)
-        and 15
-        or 0x80
-        ld (logo_col),a
-        pop hl
-        jp .pop
-.nl:    pop hl
-        ld a,d                  ; the blinking indicators of the status panel (cells 10, 11 of rows 23 and 24, colour RAM): sprites switched on and off
-        cp 4
-        jr c,.ok1
-        ld a,h
+        jr .q
+        ; ---- a write into the colour RAM
+.col:   sub 4
+        ld h,a                  ; HL = cell offset 0..1023
         cp 3
-        jr nz,.ok1
+        jr c,.c1
+        ld a,l
+        cp 0xE8
+        jp nc,.pop
+.c1:    ld a,h
+        add a,SCR >> 8
+        ld b,a
+        ld c,l
+        ld a,(bc)               ; the glyph the cell shows
+        ld d,a
+        cp 0x84                 ; colour RAM writes of the title logo cells ($84) set the palette entry of the logo: no redraw
+        jr z,.logo
+        ld a,h                  ; the blinking indicators of the status panel (cells 10, 11 of rows 23 and 24, colour RAM): sprites switched on and off
+        cp 3
+        jr nz,.c2
         ld a,l
         sub 0xA2
         ld e,0
@@ -529,18 +553,15 @@ dirty_hl:
         sub 0x28
         inc e
         cp 2
-        jr nc,.ok1
-.pnl:   push hl
-        ld bc,SCR
-        add hl,bc
-        ld a,(hl)
+        jr nc,.c2
+.pnl:   ld a,d
         cp 0x68                 ; only while the cell shows the indicator glyph (not the title text)
-        jr nz,.pn2
-        ld bc,COL - SCR
-        add hl,bc
-        ld a,(hl)
+        jr nz,.c2
+        ld a,h
+        add a,COL >> 8
+        ld b,a
+        ld a,(bc)
         and 15
-        pop hl
         cp 11                   ; dark grey = off
         jr nz,.pset
         xor a
@@ -549,56 +570,51 @@ dirty_hl:
         jr z,.pst
         inc hl
 .pst:   ld (hl),a
-        jp .pop
-.pn2:   pop hl
-        jr .ok1
-.ok1:   ld a,(anim_pal)         ; palette animated cells: their colour writes need no redraw
+        jr .pop
+.logo:  ld a,h
+        add a,COL >> 8
+        ld b,a
+        ld a,(bc)
+        and 15
+        or 0x80
+        ld (logo_col),a
+        jr .pop
+.c2:    ld a,(anim_pal)         ; palette animated cells: their colour writes need no redraw
         or a
-        jr z,.ok2
-        ld a,d
-        cp 4
-        jr c,.ok2
-        push hl
-        ld bc,SCR
-        add hl,bc
+        jr z,.q
         ld a,(anim_g)
-        cp (hl)
-        pop hl
+        cp d
         jr z,.pop
-.ok2:   ld a,l                  ; bitmap: byte = off >> 3, bit mask from the table dbit
+.q:     ld a,l                  ; bitmap: byte = off >> 3, bit mask from the table dbit
         and 7
         or dbit & 0xFF
         ld e,a
         ld d,dbit >> 8
         ld a,(de)
-        ld c,l
-        ld b,h
-        srl b
-        rr c
-        srl b
-        rr c
-        srl b
-        rr c                    ; BC = off >> 3
-        ld hl,DIRTYMAP
-        add hl,bc
         ld b,a
+        ld a,l
+        rrca
+        rrca
+        rrca
+        and 0x1F
+        ld c,a
+        ld a,h
+        rrca
+        rrca
+        rrca
+        and 0x60
+        or c
+        ld l,a
+        ld h,DIRTYMAP >> 8
+        ld a,b
         and (hl)
-        jr nz,.pop2             ; already queued
+        jr nz,.pop              ; already queued
         ld a,b
         or (hl)
         ld (hl),a
         ld hl,(dirty_cnt)
         inc hl
         ld (dirty_cnt),hl
-        ld a,(dq_n)
-        cp DQ_SIZE
-        jr nc,.full
-        inc a                   ; the queue itself is gone (DQ holds file data): only the count is kept
-        ld (dq_n),a
-        jr .pop2
-.full:  ld a,1
-        ld (dq_full),a
-.pop2:
 .pop:   pop de
         pop bc
         pop hl
