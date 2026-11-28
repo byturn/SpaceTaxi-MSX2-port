@@ -172,3 +172,4 @@ lz_cnt          equ SPRRAM + 0xC9       ; shapes known (0..8)
 lz_cur          equ SPRRAM + 0xCA       ; 3 bytes: the glyph code each of $91, $92, $93 is drawn with now
 lz_k            equ SPRRAM + 0xCD
 LZSRC           equ DQ + 0x80           ; 8 shapes x 8 bytes (the dirty queue is free while a level runs)
+lz_done         equ SPRRAM + 0xCE       ; level H: the laser columns were already looked at in this chr_update

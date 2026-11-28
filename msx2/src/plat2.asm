@@ -1393,6 +1393,7 @@ gc_clear:
         jp lz_reset
 
 ; lz_reset: level H (LASERS): the animated bar glyphs get pseudo glyph codes $E0..$E7, one per shape (their images stay in the atlas); forget the shapes
+lz_cols: db 7,15,24,32          ; level H: the columns of the four laser bars
 lz_reset:
         ld a,(curlevel)
         cp 7
@@ -1529,7 +1530,54 @@ lz_conv:
 ; screen gets a write of that glyph (gc_inval in dirty_hl, which is cheap), so an animation of a glyph with few cells does not search the whole screen at every step.
 gc_cells:
         ld c,a
-        ld a,1
+        ld a,(lz_on)            ; level H (LASERS): the bars ($91..$93) only ever stand in four columns: look there (once for all three glyphs) instead of at the whole screen
+        or a
+        jr z,.nlz
+        ld a,c
+        sub 0x91
+        cp 3
+        jr nc,.nlz
+        ld a,(lz_done)
+        or a
+        ret nz
+        inc a
+        ld (lz_done),a
+        ld (gc_busy),a
+        ld de,lz_cols
+        ld b,4
+.lc:    ld a,(de)
+        inc de
+        push de
+        push bc
+        ld l,a
+        ld h,0
+        ld de,SCR
+        add hl,de
+        ld b,25
+.lr:    ld a,(hl)
+        ld e,a
+        sub 0x91
+        cp 3
+        jr nc,.ln
+        ld d,CHRFLAG >> 8       ; only the cells of the bar glyphs that changed
+        ld a,(de)
+        or a
+        jr z,.ln
+        push hl
+        push bc
+        call dirty_hl
+        pop bc
+        pop hl
+.ln:    ld de,40
+        add hl,de
+        djnz .lr
+        pop bc
+        pop de
+        djnz .lc
+        xor a
+        ld (gc_busy),a
+        ret
+.nlz:   ld a,1
         ld (gc_busy),a
         ld hl,GCID
         ld b,0
@@ -1650,6 +1698,7 @@ gc_cells:
 chr_cur         equ tmp0 + 8
 chr_update:
         xor a
+        ld (lz_done),a
         ld (chr_any),a
         ld (chr_found),a
         ld a,(chr_ovf)
