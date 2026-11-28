@@ -410,7 +410,7 @@ mus_step:
         ret
 .end:   xor a
         ld (snd_playing),a
-        ret
+        jr v3_init
 
 snd_play:
         ld a,(snd_song)
@@ -453,6 +453,11 @@ snd_stop:
         res 0,(hl)
         ld hl,SID + 18
         res 0,(hl)
+v3_init:                                ; the thruster is voice 3 (noise): the engine only gates it, frequency $0617 and SR $64 come from its SID_INIT - the music used the voice meanwhile
+        ld hl,0x0617
+        ld (SID + 14),hl
+        ld a,0x64
+        ld (SID + 20),a
         ret
 
 ; pal_step (called by the ISR, once per page flip): the 4 conveyor rows (palette entries 10 12 13 15) step through the rainbow

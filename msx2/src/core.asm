@@ -655,8 +655,28 @@ plat_delay:                     ; the C64 busy delay is X * ~1280 cycles (about 
         ret
 
 plat_raster_off:
-plat_sid_init:
 music_init:
+        ret
+plat_sid_init:                  ; the engine's SID_INIT ($4092): registers 0, voice 3 = noise $0617 (the thruster: the engine only gates it), SR $64, volume 15
+        ld hl,SID
+        ld de,SID + 1
+        ld bc,0x1C
+        ld (hl),b
+        ldir
+        ld hl,0x0617
+        ld (SID + 0x0E),hl
+        ld a,h
+        ld (VARB + 0x71),a      ; the saved copies ($7171 high, $7172 low)
+        ld a,l
+        ld (VARB + 0x72),a
+        ld hl,SID + 0x12
+        ld (hl),0x80
+        ld l,(SID + 0x14) & 0xFF
+        ld (hl),0x64
+        ld l,(SID + 0x18) & 0xFF
+        ld (hl),0x0F
+        ld e,b                  ; B = D = 0
+        ld d,b
         ret
 
 ; ---- hardware reads of the translated code: the value comes back in A and the flags are exactly as they were (the carry may be live):
