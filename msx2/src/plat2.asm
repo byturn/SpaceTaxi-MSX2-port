@@ -113,6 +113,7 @@ frame_sync:                     ; wait for the next vblank, then bring the scree
         call inst_check         ; instructions screen on / off
         call bg_check           ; background colour ($D021)
         call logo_palette       ; the title logo colour is a palette entry
+        call gate_check
         call update_sprites     ; sprite tables first: they must be written during the vblank, not while the beam is drawing
         ld a,(chr_any)
         or a
@@ -190,7 +191,18 @@ draw_cell:                      ; (char, colour) -> 6x8 image: kept in the atlas
         ld b,14
 .sc:    add hl,de
         ld c,(hl)               ; C = char
-        ld a,c
+        ld a,(gate_on)          ; the barrier cells of the top row are shown by sprites: the background stays blank
+        or a
+        jr z,.ng
+        ld a,d
+        or a
+        jr nz,.ng
+        ld a,e
+        sub 18
+        cp 4
+        jr nc,.ng
+        ld c,0x20
+.ng:    ld a,c
         cp 0x84                 ; the title logo: its colour is the palette entry LOGO_PAL
         jr nz,.n84
         ld b,LOGO_PAL
@@ -1508,7 +1520,10 @@ chr_update:
         inc hl
         djnz .fb
         jr .nobar
-.bar:   ld a,(bar_tog)
+.bar:   ld a,(gate_on)         ; the barrier sprites follow every step
+        or a
+        jr nz,.nobar
+        ld a,(bar_tog)
         xor 1
         ld (bar_tog),a
         jr z,.nobar
@@ -1586,10 +1601,16 @@ chr_update:
         ld hl,CHRLIST
 .gl:    ld a,(hl)
         cp 0x84
-        jr nz,.gc
+        jr nz,.g1
         ld a,1                  ; the title logo (103 cells): redrawn as a wave over the next frames (wave_step)
         ld (wave_req),a
         jr .gn
+.g1:    cp 0x67
+        jr nz,.gc
+        ld a,(gate_on)
+        or a
+        ld a,0x67
+        jr nz,.gn               ; shown by sprites: no cells to redraw
 .gc:    push hl
         push bc
         call gc_cells           ; a few glyphs (an animation): their cells from the cache (or one search of the screen)
@@ -1658,7 +1679,12 @@ chr_update:
         ret
 
 chr_conv_one:                   ; convert glyph chr_cur
-        ld a,(chr_cur)          ; DE = glyph * 8
+        ld a,(chr_cur)
+        cp 0x67
+        jr nz,.ng
+        ld a,1
+        ld (gate_dirty),a
+.ng:    ld a,(chr_cur)          ; DE = glyph * 8
         ld l,a
         ld h,0
         add hl,hl
@@ -2712,6 +2738,7 @@ update_sprites:
         cp 8
         jp nz,.slot
         call panel_sprites
+        call gate_sprites
         ld a,1                  ; attribute table -> VRAM
         ld b,14
         call vdp_reg
@@ -3007,6 +3034,168 @@ pnl_up:
 .z:     out (VDP_D),a
         dec c
         jr nz,.z
+        ret
+
+; gate_check: the barrier at the top of the screen (row 0, columns 18..21, glyph $67) is shown by two sprites (a 24 dot wide strip, 8 lines): decides gate_on and redraws the 4 cells when it changes
+gate_check:
+        ld a,(pages_on)
+        ld hl,pages_arm
+        or (hl)
+        jr nz,.off
+        ld hl,SCR + 18
+        ld a,0x67
+        ld b,4
+.c:     cp (hl)
+        jr nz,.off
+        inc hl
+        djnz .c
+        ld a,(gate_on)
+        or a
+        ret nz
+        inc a
+        ld (gate_on),a
+        ld (gate_dirty),a
+        ld a,0xFF
+        ld (gate_sig),a
+        jr .mark
+.off:   ld a,(gate_on)
+        or a
+        ret z
+        xor a
+        ld (gate_on),a
+        ld a,0xD9               ; the planes go below the screen
+        ld (SATTR + GATE_PLANE * 4),a
+        ld (SATTR + (GATE_PLANE + 1) * 4),a
+.mark:  ld hl,SCR + 18
+        ld b,4
+.m:     push bc
+        push hl
+        call dirty_hl
+        pop hl
+        pop bc
+        inc hl
+        djnz .m
+        ret
+
+; gate_sprites: planes 22, 23 at the barrier (x 116 and 132, the top line); the patterns (glyph $67 four times side by side) and colours are uploaded when the glyph or the colour changed
+gate_sprites:
+        ld a,(gate_on)
+        or a
+        ret z
+        ld hl,SATTR + GATE_PLANE * 4
+        ld (hl),0xFF            ; y = -1: the sprite starts at line 0
+        inc hl
+        ld (hl),116
+        inc hl
+        ld (hl),GATE_PAT * 4
+        inc hl
+        inc hl
+        ld (hl),0xFF
+        inc hl
+        ld (hl),132
+        inc hl
+        ld (hl),(GATE_PAT + 1) * 4
+        ld a,(COL + 18)
+        and 15
+        ld hl,c64msx
+        add a,l
+        ld l,a
+        ld b,(hl)               ; B = MSX palette entry
+        ld a,(gate_sig)
+        cp b
+        jr nz,.up
+        ld a,(gate_dirty)
+        or a
+        ret z
+.up:    ld a,b
+        ld (gate_sig),a
+        xor a
+        ld (gate_dirty),a
+        push bc
+        ld a,1
+        ld b,14
+        call vdp_reg
+        ld hl,SPR_PAT + GATE_PAT * 32
+        call vdp_waddr
+        ld c,0                  ; pattern 60: left byte, right byte; pattern 61: the last 8 dots, nothing
+        call gate_pass
+        inc c
+        call gate_pass
+        inc c
+        call gate_pass
+        ld b,16
+        xor a
+.z:     out (VDP_D),a
+        djnz .z
+        ld hl,SPR_COL + GATE_PLANE * 16
+        call vdp_waddr
+        pop bc
+        ld c,2
+.p:     ld d,8
+.l:     ld a,b
+        out (VDP_D),a
+        dec d
+        jr nz,.l
+        ld d,8
+        xor a
+.o:     out (VDP_D),a
+        dec d
+        jr nz,.o
+        dec c
+        jr nz,.p
+        ret
+
+; gate_pass: C = 0: bits 23..16 of the 24 dot strip (the 6 dots of a glyph line g four times), 1: bits 15..8, 2: bits 7..0 -> 8 lines, then 8 empty lines
+gate_pass:
+        ld hl,CH6 + 0x67 * 8
+        ld b,8
+.r:     ld a,(hl)
+        inc hl
+        rrca
+        rrca
+        and 63
+        ld d,a                  ; D = g
+        ld a,c
+        or a
+        jr z,.m0
+        dec a
+        jr z,.m1
+        ld a,d                  ; bits 7..0 = (g & 3) << 6 | g
+        and 3
+        rrca
+        rrca
+        or d
+        jr .o
+.m0:    ld a,d                  ; bits 23..16 = g << 2 | g >> 4
+        add a,a
+        add a,a
+        ld e,a
+        ld a,d
+        rrca
+        rrca
+        rrca
+        rrca
+        and 3
+        or e
+        jr .o
+.m1:    ld a,d                  ; bits 15..8 = (g & 15) << 4 | g >> 2
+        and 15
+        add a,a
+        add a,a
+        add a,a
+        add a,a
+        ld e,a
+        ld a,d
+        rrca
+        rrca
+        and 15
+        or e
+.o:     out (VDP_D),a
+        djnz .r
+        xor a
+        ld b,8
+.e:     out (VDP_D),a
+        djnz .e
         ret
 
 ; pnl_build: PNLBUF <- 8 lines of glyph $68 twice (12 dots), left byte then right byte, lines 8..15 empty

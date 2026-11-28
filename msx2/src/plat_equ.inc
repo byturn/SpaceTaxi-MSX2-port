@@ -160,3 +160,8 @@ SND_SPEAK       equ 0x800F
 inst_on         equ 0xC1CF              ; 1 = the instructions screen is shown (VIC_MEMPTR $F6): the screen codes come from FBUF (TAXI_INST)
 
 LEVEL_INTRO_FLAG equ VARB + 0x11C        ; $721C: 1 = a demo is playing
+gate_on         equ 0xF2FD              ; 1 = the barrier of the top row (4 cells of glyph $67, row 0 columns 18..21) is shown by two sprites (planes 22, 23, patterns 60, 61)
+gate_dirty      equ 0xF2FE              ; 1 = the glyph $67 changed: the two patterns are uploaded again
+gate_sig        equ 0xF2FF              ; MSX colour last uploaded (0FFh = none)
+GATE_PLANE      equ 22
+GATE_PAT        equ 60
