@@ -370,9 +370,9 @@ atlas_get:
         add hl,hl
         ld de,TAGS
         add hl,de
-        ld a,(hl)
+        ld a,(hl)               ; 2 way: the image is in this slot or in its partner (slot ^ 1), two images that map to the same slot do not evict each other
         cp c
-        jr nz,.miss
+        jr nz,.t2
         inc hl
         ld a,(hl)
         cp b
@@ -380,7 +380,45 @@ atlas_get:
         ld a,(dc_slot)
         ret
 .mm:    dec hl
-.miss:  ld (hl),c               ; not in the atlas: render the image, store it in the slot
+.t2:    ld a,l
+        xor 2
+        ld l,a                  ; the partner's tag
+        ld a,(hl)
+        cp c
+        jr nz,.mp
+        inc hl
+        ld a,(hl)
+        cp b
+        jr nz,.mm2
+        ld a,(dc_slot)
+        xor 1
+        ld (dc_slot),a
+        ret
+.mm2:   dec hl
+.mp:    inc hl                  ; not in the atlas: the victim is a free slot of the pair, else alternately one of them
+        ld a,(hl)
+        dec hl
+        cp 0xFF
+        jr z,.vp
+        ld a,l
+        xor 2
+        ld l,a                  ; the slot itself
+        inc hl
+        ld a,(hl)
+        dec hl
+        cp 0xFF
+        jr z,.miss
+        ld a,(atlas_tg)
+        xor 1
+        ld (atlas_tg),a
+        jr z,.miss
+        ld a,l
+        xor 2
+        ld l,a
+.vp:    ld a,(dc_slot)
+        xor 1
+        ld (dc_slot),a
+.miss:  ld (hl),c               ; render the image, store it in the slot
         inc hl
         ld (hl),b
         ld a,b
@@ -625,7 +663,16 @@ atlas_inval:                    ; the slots of glyph A are (A + 37 * key) & 127 
         jr nz,.n
         inc hl
         ld (hl),0xFF
-.n:     ld a,e
+        dec hl
+.n:     ld a,l                  ; the partner slot (slot ^ 1) too
+        xor 2
+        ld l,a
+        ld a,(hl)
+        cp c
+        jr nz,.n2
+        inc hl
+        ld (hl),0xFF
+.n2:    ld a,e
         add a,37
         djnz .k
         ret

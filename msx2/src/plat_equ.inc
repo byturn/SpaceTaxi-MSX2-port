@@ -146,6 +146,7 @@ GCN             equ 0xF2C4              ; cells of each entry (0FFh = stale, 0FE
 GCL             equ 0xF2C8              ; 4 lists of up to 6 cell offsets (words)
 gc_busy         equ 0xF2F8              ; 1 = gc_cells is queueing cells: dirty_hl must not invalidate
 gc_rr           equ 0xF2F9              ; entry replaced next
+atlas_tg        equ 0xF2FA              ; atlas: which slot of a full pair is replaced next (0 / 1)
 snd_song        equ 0xF2B0              ; song number handed to the sound bank
 snd_playing     equ 0xF2B1              ; 1 = a song is playing (the engine waits for it to end)
 SND_TICK        equ 0x8003              ; routines of the sound bank (jump table)

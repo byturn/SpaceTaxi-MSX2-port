@@ -57,6 +57,23 @@ PATCH = {
     0x4CFD: (['call plat_wait_vblank', 'call hw_rd_joy      ; high score screen: wait for fire'], 0x4D00),
     0x5006: (['call plat_wait_vblank', 'call hw_rd_joy'], 0x5009),
 }
+# level specific patches (the level modules share the addresses 7D66..): unit name -> {start: (z80 lines, continue at address or None)}
+# level U: the 6 layers of obstacles (2 rows each) were all shifted in the same call (every 16th call of the hook, 12 rows of 38 cells with 2 writes each);
+# the layers are shifted in 6 different calls of the 16 (at the same rate), one layer per call: the cost is spread over the frames
+MODPATCH = {
+    'level U': {
+        0x7DA9: (['ld a,(LVP+0x00E2)', 'and 0x0F', 'or a', 'jr z,mU_ph0', 'cp 3', 'jr z,mU_ph1', 'cp 5', 'jr z,mU_ph2', 'cp 8', 'jr z,mU_ph3',
+                  'cp 11', 'jr z,mU_ph4', 'cp 13', 'jr z,mU_ph5', 'ret',
+                  '@mU_ph0:', 'xor a', 'jr mU_phg', '@mU_ph1:', 'ld a,1', 'jr mU_phg', '@mU_ph2:', 'ld a,2', 'jr mU_phg', '@mU_ph3:', 'ld a,3', 'jr mU_phg',
+                  '@mU_ph4:', 'ld a,4', 'jr mU_phg', '@mU_ph5:', 'ld a,5',
+                  '@mU_phg:', 'ld (LVP+0x00E4),a            ; the layer of this call'], 0x7DB1),
+        0x7DBC: (['ld a,(LVP+0x00E4)', 'add a,a', 'add a,6', 'ld (LVP+0x00E3),a      ; first row of the layer'], 0x7DC1),
+        0x7DDD: (['ld ixl,a', 'ld a,(LVP+0x00E4)', 'add a,a', 'add a,8', 'cp ixl      ; Z: both rows of the layer done'], 0x7DDF),
+        # the shifted cells are only written (and redrawn) when the value changes: STA ($61),Y / STA ($68),Y of the two shift routines
+        **{a_: (['ld hl,(ZP+0x%02X)' % z_, 'call mapp', 'add hl,de', 'cp (hl)', 'jr z,$+6      ; same value: nothing to draw', 'ld (hl),a', 'call dirty_hl'], a_ + 2)
+           for a_, z_ in ((0x7E1F, 0x61), (0x7E25, 0x68), (0x7E2E, 0x61), (0x7E32, 0x68), (0x7E46, 0x61), (0x7E4C, 0x68), (0x7E55, 0x61), (0x7E59, 0x68))},
+    },
+}
 # special reads of hardware registers: address -> z80 lines leaving the value in A
 HW_READ = {0xD011: ['call hw_rd_d011'], 0xD012: ['call hw_rd_d012'], 0xD019: ['call hw_rd_d019'],
            0xD01E: ['call hw_rd_collide_ss'], 0xD01F: ['call hw_rd_collide_sb'], 0xDC00: ['call hw_rd_joy'],
@@ -108,8 +125,9 @@ class Unit:
             a = work.pop()
             while True:
                 if a in self.code or a in REPLACED: break
-                if a in PATCH:
-                    ln, cont = PATCH[a]
+                pt = MODPATCH.get(self.name, {}).get(a) or PATCH.get(a)
+                if pt:
+                    ln, cont = pt
                     self.code[a] = ('P', ln, cont)
                     if cont is None: break
                     a = cont
@@ -140,6 +158,7 @@ class Unit:
                 continue
             if v.tgt is not None and v.tgt in self.code: self.targets.add(v.tgt)
         for a in PATCH: self.targets.add(a)
+        for a in MODPATCH.get(self.name, {}): self.targets.add(a)
         self.subs = {r for r in roots} | {v.tgt for v in self.code.values() if not isinstance(v, tuple) and v.op == 'JSR' and v.tgt in self.code}
         self.liveness()
         self.used_regs = collections.defaultdict(set)
@@ -443,7 +462,7 @@ def translate(u):
         if isinstance(v, tuple):
             st['hlc'] = None
             out.append('        ; %04X patched' % a)
-            out += ['        ' + l for l in v[1]]
+            out += [l[1:] if l.startswith('@') else '        ' + l for l in v[1]]      # '@' = a label line (column 0)
             continue
         z = tr(u, v, st)
         if v.op in ('JSR', 'RTS', 'JMP', 'PLA', 'PHA') or (v.mode != 'izy' and any(RE_CLOB.search(x) for x in z)): st['hlc'] = None
