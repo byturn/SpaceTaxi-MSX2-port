@@ -1,5 +1,6 @@
 # env CHEAT_ROW CHEAT_BIT: hold the letter, start a game with fire presses, log curlevel (C303) every 2 s to build/peek.txt
 proc press {row bit dur} { keymatrixdown $row $bit; after time $dur [list keymatrixup $row $bit] }
+if {![info exists ::env(NOCTRL)]} { after time 1 [list keymatrixdown 6 2] }
 after time 1 [list keymatrixdown $::env(CHEAT_ROW) $::env(CHEAT_BIT)]
 foreach t {12 15 18 21 24 27} { after time $t [list press 8 1 0.4] }
 set ::log ""

@@ -146,4 +146,4 @@ Known risks: pointer values stored in tables that are built at run time are not 
 
 ### Level cheat (testing)
 
-Hold a letter key **A..Y** (level A = 0 ... Y = 24) while a level loads and `cheat_lv` (plat2, called first thing in `load_level`) loads that level instead of the one the engine asked for: hold the letter and press fire through the menus until the game starts. `tools/cheatchk.tcl` (env `CHEAT_ROW`, `CHEAT_BIT` = openMSX key matrix row and mask) logs `curlevel` to check it; `force_level.py` is no longer needed.
+Hold **CTRL + a letter key A..Y** (CTRL so that joystick buttons mapped to letters cannot trigger it) (level A = 0 ... Y = 24) while a level loads and `cheat_lv` (plat2, called first thing in `load_level`) loads that level instead of the one the engine asked for: hold the letter and press fire through the menus until the game starts. `tools/cheatchk.tcl` (env `CHEAT_ROW`, `CHEAT_BIT` = openMSX key matrix row and mask) logs `curlevel` to check it; `force_level.py` is no longer needed.

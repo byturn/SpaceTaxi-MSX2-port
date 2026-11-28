@@ -1434,11 +1434,18 @@ save_file:                      ; the engine's SAVE: only "@:HISCORES/TAXI" is k
 s_spr:  db "SPRITES/"
 s_mod:  db "TAXI/MOD/"
 
-; cheat_lv: A = level from the engine; returns the level of the held letter key (A..Y = 0..24) if there is one, else A unchanged
+; cheat_lv: A = level from the engine; returns the level of the held CTRL + letter key (A..Y = 0..24) if there is one, else A unchanged
 cheat_lv:
         push bc
         push de
         ld e,a
+        in a,(0xAA)             ; only with CTRL held (keyboard row 6 bit 1; players map the joystick buttons to Z, X, C ...)
+        and 0xF0
+        or 6
+        out (0xAA),a
+        in a,(0xA9)
+        bit 1,a
+        jr nz,.out
         ld b,2                  ; keyboard rows 2..5 hold the letters: row 2 bit6/7 = A,B, row 3 bit0..7 = C..J, row 4 = K..R, row 5 = S..Z
 .row:   in a,(0xAA)
         and 0xF0
@@ -1478,7 +1485,7 @@ cheat_lv:
 load_level:
         cp 25
         ret nc
-        call cheat_lv           ; test cheat: a letter key A..Y held while a level loads selects that level
+        call cheat_lv           ; test cheat: CTRL + a letter key A..Y held while a level loads selects that level
         push af
         xor a
         ld (logo_col),a         ; no title logo any more
