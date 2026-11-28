@@ -542,6 +542,8 @@ dirty_hl:
         ld c,l
         ld a,(bc)               ; the glyph the cell shows
         ld d,a
+        cp 0x20                 ; a blank cell shows no ink: its colour needs no redraw (the title's colour cycle rewrites hundreds of them)
+        jr z,.pop
         cp 0x84                 ; colour RAM writes of the title logo cells ($84) set the palette entry of the logo: no redraw
         jr z,.logo
         ld a,h                  ; the blinking indicators of the status panel (cells 10, 11 of rows 23 and 24, colour RAM): sprites switched on and off

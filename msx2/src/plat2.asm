@@ -32,7 +32,7 @@ vdp_reg:                        ; A = value, B = register
 
 display_init:                   ; SCREEN 5, 212 lines, 16x16 sprites, palette, cleared
         ld a,0x06 : ld b,0 : call vdp_reg
-        ld a,0x62 : ld b,1 : call vdp_reg
+        ld a,0x22 : ld b,1 : call vdp_reg       ; the screen stays off while the VRAM is cleared
         ld a,0x1F : ld b,2 : call vdp_reg
         ld a,0x08 : ld b,8 : call vdp_reg
         ld a,0xEF : ld b,5 : call vdp_reg
@@ -82,6 +82,7 @@ display_init:                   ; SCREEN 5, 212 lines, 16x16 sprites, palette, c
         cp 8
         jr nz,.cp
 
+        ld a,0x62 : ld b,1 : call vdp_reg       ; clean: the screen on
         xor a
         ld b,14 : call vdp_reg
         call end_init
@@ -157,17 +158,17 @@ draw_cell:                      ; (char, colour) -> 6x8 image: kept in the atlas
         ld c,(hl)
         inc hl
         ld b,(hl)
-        ld a,(title_on)         ; the title screen is stretched downwards: cell rows >= 17 are 4 lines lower, rows >= 18 8 lines lower
+        ld a,(title_on)         ; the title screen is stretched downwards: cell rows >= 17 are 6 lines lower, rows >= 18 12 lines lower
         or a
         jr z,.nsh
         ld hl,-720
         add hl,de
-        ld hl,0x0400            ; 8 lines of 128 bytes
+        ld hl,0x0600            ; 12 lines of 128 bytes
         jr c,.sh
         ld hl,-680
         add hl,de
         jr nc,.nsh
-        ld hl,0x0200
+        ld hl,0x0300            ; 6 lines
 .sh:    add hl,bc
         ld b,h
         ld c,l
@@ -808,7 +809,15 @@ flush_dirty:                    ; draw the cells flagged in DIRTYMAP (the queue 
         and (hl)
         ld (hl),a
         ld de,(fd_cell)
-        call draw_cell
+        ld a,d
+        cp 3
+        jr c,.nm
+        ld a,e
+        cp 0x48                 ; cell 840 = row 21: the publisher logo bitmap lives below; only cells drawn there may damage it
+        jr c,.nm
+        xor a
+        ld (muse_drawn),a
+.nm:    call draw_cell
         ld hl,(fd_bud)
         dec hl
         ld (fd_bud),hl
@@ -843,12 +852,11 @@ flush_dirty:                    ; draw the cells flagged in DIRTYMAP (the queue 
         ld hl,0
         ld (dirty_cnt),hl
         xor a
-        ld (muse_drawn),a       ; cells were redrawn: the logo bitmap (if shown) may be damaged, draw it again
         ld (dq_n),a
         ld (dq_full),a
         ret
 
-; ---- the stretched title screen (credit line "MSX2 Conversion ..." in row 17 gets a gap above and below: rows >= 17 are 4 lines lower, rows >= 18 8 lines lower)
+; ---- the stretched title screen (credit line "MSX2 Conversion ..." in row 17 gets a gap above and below: rows >= 17 are 6 lines lower, rows >= 18 12 lines lower)
 ; title_update: title_on = the screen shows the title (the credit line in row 17); on a change the display is cleared and every cell is redrawn
 title_update:
         ld hl,SCR + 17 * 40 + 6
@@ -881,7 +889,7 @@ title_update:
         ld (dq_full),a
         ld hl,fillblk           ; clear the whole display page
         jr vdp_cmd15
-; title_gaps: the vertical frame lines at the left and right edge are continued over the two gaps (4 lines copied from the cell above)
+; title_gaps: the vertical frame lines at the left and right edge are continued over the two gaps (6 lines copied from the cell above)
 title_gaps:
         ld a,(title_on)
         or a
@@ -894,9 +902,9 @@ title_gaps:
         ld bc,15
         ldir
         push hl
-        ld hl,SBUF + 2        ; DY = SY + 4
+        ld hl,SBUF + 2        ; DY = SY + 6
         ld a,(hl)
-        add a,4
+        add a,6
         ld (SBUF + 6),a
         ld hl,SBUF
         call vdp_cmd15
@@ -917,13 +925,13 @@ vdp_cmd15:                      ; send the 15 byte command block at HL to R#32..
         ret
 fillblk: dw 0,0,0,0,256,212
         db 0,0,0x80             ; LMMV, colour 0
-gapblk: dw 8,132,8,0,6,4        ; SX SY DX DY NX NY: left edge, below row 16
+gapblk: dw 8,130,8,0,6,6        ; SX SY DX DY NX NY: left edge, below row 16
         db 0,0,0xD0
-        dw 242,132,242,0,6,4
+        dw 242,130,242,0,6,6
         db 0,0,0xD0
-        dw 8,144,8,0,6,4
+        dw 8,144,8,0,6,6
         db 0,0,0xD0
-        dw 242,144,242,0,6,4
+        dw 242,144,242,0,6,6
         db 0,0,0xD0
 
 ; ------------------------------------------------------------------------------------------------ charset
@@ -1302,8 +1310,8 @@ do_merge:                       ; A = i: gink[i] |= gink[i+1], the rest moves do
         ret
 
 ; chr_update: rebuild the flagged 6x8 glyphs, then queue the cells showing any of them with ONE pass over the screen
-; wave_step: the title logo glyph $84 changed: its cells are queued in 5 groups of 8 columns, one group per frame from the left (a wave), so that a step of the animation
-; costs about a fifth of the cells per frame instead of all 103 at once
+; wave_step: the title logo glyph $84 changed: its cells are queued in 10 groups of 4 columns, one group per frame sync from the left (a wave), so that a step of the animation
+; costs about a tenth of the cells per frame (a sync stays within one video frame: the title loop keeps an even rhythm) instead of all 103 at once
 wave_step:
         ld a,(wave_cnt)
         or a
@@ -1313,13 +1321,12 @@ wave_step:
         ret z
         xor a
         ld (wave_req),a
-        ld a,5
+        ld a,10
         ld (wave_cnt),a
 .go:    ld hl,wave_cnt
-        ld a,5
-        sub (hl)                ; group 0..4
+        ld a,10
+        sub (hl)                ; group 0..9
         dec (hl)
-        add a,a
         add a,a
         add a,a                 ; first column
         ld e,a
@@ -1329,7 +1336,7 @@ wave_step:
         ld b,25
 .row:   push bc
         push hl
-        ld b,8
+        ld b,4
 .col:   ld a,(hl)
         cp 0x84
         jr nz,.n
@@ -3052,10 +3059,10 @@ draw_muse:
         ld b,14
         call vdp_reg
         ld hl,0x182C
-        ld a,(title_on)         ; the stretched title: the logo sits 8 lines lower
+        ld a,(title_on)         ; the stretched title: the logo sits 12 lines lower
         or a
         jr z,.ns
-        ld hl,0x1C2C
+        ld hl,0x1E2C
 .ns:    ld (vram_tmp),hl
         ld hl,museimg
         ld b,21
