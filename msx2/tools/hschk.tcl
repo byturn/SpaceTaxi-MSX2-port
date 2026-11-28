@@ -1,0 +1,1 @@
+after time 25 { set f [open "D:/MSX/__work/_spacetaxi/msx2/build/peek.txt" w]; set v ""; for {set i 0} {$i<12} {incr i} { append v [format "%02X " [peek [expr {0xDA24+$i}]]] }; puts $f "EMB4: $v"; close $f; exit }

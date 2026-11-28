@@ -11,6 +11,7 @@
         jp load_file                    ; +9
         jp chr_update                   ; +12
         jp file_load                    ; +15
+        jp save_file                    ; +18
 
 DATA_DIR        equ 0x8000              ; in bank DATA0: file directory, 4 bytes per file: address (8000h-based), length
 DIR_CHR         equ 0
@@ -1267,7 +1268,10 @@ load_file:
         sub 'A'
         jp load_level
 .nm:    pop hl
-.other: xor a
+.other: ld a,(tmp0)
+        cp 'H'
+        call z,hs_load                  ; HISCORES/TAXI: the saved table from the cartridge SRAM (if there is one)
+        xor a
         ld (pages_arm),a
         ret
 .spr:   ld de,s_spr             ; "SPRITES/x": the level sprite set (hazards) for the pointers $80+
@@ -1302,6 +1306,64 @@ load_file:
         ret
 .sn:    pop hl
         jr .other
+; ---- high scores in the cartridge SRAM: signature 'TXH1', the 250 byte table (C64 $4A89, EMB4), checksum
+hs_sig: db "TXH1"
+hs_sum:                         ; C = checksum of the table in DQ + 4
+        ld hl,DQ + 4
+        ld b,250
+        ld c,0x5A
+.s:     ld a,(hl)
+        xor c
+        rlca
+        ld c,a
+        inc hl
+        djnz .s
+        ret
+hs_load:
+        ld hl,0x8000
+        ld de,DQ
+        ld bc,255
+        call sram_ldir
+        ld hl,DQ
+        ld de,hs_sig
+        ld b,4
+.c:     ld a,(de)
+        cp (hl)
+        ret nz
+        inc hl
+        inc de
+        djnz .c
+        call hs_sum
+        ld a,(DQ + 254)
+        cp c
+        ret nz
+        ld hl,DQ + 4
+        ld de,EMB4
+        ld bc,250
+        ldir
+        ret
+save_file:                      ; the engine's SAVE: only "@:HISCORES/TAXI" is kept
+        ld hl,(name_ptr)
+        inc hl
+        inc hl
+        ld a,(hl)
+        cp 'H'
+        ret nz
+        ld hl,hs_sig
+        ld de,DQ
+        ld bc,4
+        ldir
+        ld hl,EMB4
+        ld bc,250
+        ldir
+        call hs_sum
+        ld a,c
+        ld (DQ + 254),a
+        ld hl,DQ
+        ld de,0x8000
+        ld bc,255
+        jp sram_ldir
+
 s_spr:  db "SPRITES/"
 s_mod:  db "TAXI/MOD/"
 

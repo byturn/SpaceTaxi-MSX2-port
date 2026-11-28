@@ -13,6 +13,7 @@ P2_CHR_INIT     equ P2TAB + 6
 P2_LOAD         equ P2TAB + 9
 P2_CHR_UPDATE   equ P2TAB + 12
 P2_FILE_LOAD    equ P2TAB + 15
+P2_SAVE         equ P2TAB + 18
 
         org 0x4000
         db "AB"
@@ -775,8 +776,27 @@ k_clrchn:
 k_chrout:
 k_clall:
         ret
-k_save:
+k_save:                         ; the platform keeps the high score table in the cartridge SRAM (everything else the engine saves is dropped)
+        push bc
+        push de
+        push hl
+        ld hl,P2_SAVE
+        call p2_call
+        pop hl
+        pop de
+        pop bc
         or a
+        ret
+
+; sram_ldir: HL = source, DE = destination, BC = length; the cartridge SRAM (2 KB, ASCII16SRAM2) is switched into page 2 (8000h) while copying
+sram_ldir:
+        ld a,(bank2)
+        push af
+        ld a,0x10
+        ld (BANK_REG_P2),a
+        ldir
+        pop af
+        ld (BANK_REG_P2),a
         ret
 
 core_end:
