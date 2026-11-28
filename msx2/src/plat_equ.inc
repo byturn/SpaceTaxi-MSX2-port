@@ -62,6 +62,7 @@ spr_slot        equ PV + 0x71
 muse_drawn      equ PV + 0x72
 muse_want       equ PV + 0x73
 title_on        equ PV + 0x75           ; the title screen is shown (stretched downwards)
+warp_on         equ PV + 0x76           ; the level change scene (taxi in slot 7) is shown: the taxi uses the planes of slot 0
 cheat_on        equ PV + 0x74           ; the level cheat is active (spr_set follows curlevel)
 gsrc            equ PV + 0x78           ; 8 bytes: hole glyph of an inverse-video box
 conv_dst        equ PV + 0x80           ; word: destination of the glyph being converted

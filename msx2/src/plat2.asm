@@ -1867,6 +1867,7 @@ T_REC           equ tmp0 + 4
 T_DYN           equ tmp0 + 6
 T_J             equ tmp0 + 7
 T_K             equ tmp0 + 8
+T_HS            equ tmp0 + 9            ; hardware slot (planes) of the C64 slot being drawn
 T_DAT           equ tmp0 + 10
 vram_tmp        equ tmp0 + 14
         ASSERT (VIC & 0xFF) == 0
@@ -1952,7 +1953,7 @@ spr_load_pats:
 
 ; sat_ptr: DE = attribute table entry of the first plane of the current slot
 sat_ptr:
-        ld a,(spr_slot)
+        ld a,(T_HS)
         ld e,a
         ld d,0
         ld hl,SLOTBASE
@@ -2045,6 +2046,31 @@ update_sprites:
         ld a,1
         ld b,14
         call vdp_reg
+        ld a,(SCR + 0x3F8)      ; the level change scene: stars in the slots 0..6, the taxi in slot 7: the taxi gets the planes of hardware slot 0, the stars 1..7
+        cp 0xDA
+        jr nz,.nw
+        ld a,(SCR + 0x3FF)
+        cp 0xC0
+        jr z,.wn
+        cp 0xC1
+        jr z,.wn
+        cp 0xDC
+        jr z,.wn
+        cp 0xDD
+        jr nz,.nw
+.wn:    ld a,1
+        jr .ws
+.nw:    xor a
+.ws:    ld hl,warp_on
+        cp (hl)
+        jr z,.wsame
+        ld (hl),a               ; the slots change planes: the explosion windows have to be loaded again
+        ld hl,SKEY
+        ld de,SKEY + 1
+        ld bc,15
+        ld (hl),0
+        ldir
+.wsame:
         ld hl,SATTR
         ld b,32
 .pf:    ld (hl),0xD9
@@ -2056,6 +2082,13 @@ update_sprites:
 .slot:  ld a,(spr_slot)
         ld e,a
         ld d,0
+        ld a,(warp_on)
+        or a
+        ld a,e
+        jr z,.hs
+        inc a
+        and 7
+.hs:    ld (T_HS),a
         ld hl,bit8
         add hl,de
         ld a,(VIC + 0x15)       ; sprite enable bit of this slot?
@@ -2159,7 +2192,7 @@ update_sprites:
         ld (T_X2),a
 .cap:   ld a,e
         ld (T_N),a
-        ld a,(spr_slot)         ; at most the planes of the slot
+        ld a,(T_HS)         ; at most the planes of the slot
         push hl
         ld e,a
         ld d,0
@@ -2196,7 +2229,7 @@ update_sprites:
         ld (T_N),a
         jr nz,.rl
         jr .blank
-.dyn:   ld a,(spr_slot)         ; explosion frame: pattern / colours are uploaded into the window of the slot when the frame changes
+.dyn:   ld a,(T_HS)         ; explosion frame: pattern / colours are uploaded into the window of the slot when the frame changes
         ld e,a
         ld d,0
         push hl
@@ -2227,7 +2260,7 @@ update_sprites:
         ld a,(hl)
         cp d
         jr nz,.upm
-        ld a,(spr_slot)         ; the same frame: its colours must still be on the plane
+        ld a,(T_HS)         ; the same frame: its colours must still be on the plane
         ld e,a
         ld d,0
         ld hl,SLOTBASE
@@ -2302,7 +2335,7 @@ update_sprites:
 ; slot_clr: B = first plane (offset in the slot) that is not shown: the colour tables of the planes of the slot from there on get the colour id 0 (all lines colour 1, the
 ; plane is off screen).  A stale colour with the CC bit would disturb the planes shown after it, a transparent table makes the VDP skip them (observed: sprites were missing).
 slot_clr:
-        ld a,(spr_slot)
+        ld a,(T_HS)
         ld e,a
         ld d,0
         ld hl,SLOTCAP
@@ -2374,7 +2407,7 @@ dyn_upload:
         ld b,32
         ld c,VDP_D
         otir
-        ld a,(spr_slot)
+        ld a,(T_HS)
         ld e,a
         ld d,0
         ld hl,SLOTBASE
