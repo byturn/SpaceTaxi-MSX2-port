@@ -107,6 +107,7 @@ frame_sync:                     ; wait for the next vblank, then bring the scree
         ld (last_frame),a
         xor a
         ld (coll_valid),a       ; the collision registers are recomputed on the next read
+        call inst_check         ; instructions screen on / off
         call logo_palette       ; the title logo colour is a palette entry
         call update_sprites     ; sprite tables first: they must be written during the vblank, not while the beam is drawing
         ld a,(chr_any)
@@ -160,7 +161,15 @@ draw_cell:                      ; (char, colour) -> 6x8 image: kept in the atlas
         ld b,a                  ; B = colour
 
         ld hl,SCR
-        add hl,de
+        ld a,(inst_on)
+        or a
+        jr z,.sc
+        ld hl,FBUF              ; the instructions screen: the text of TAXI_INST, black (colour 0) is the palette entry LOGO_PAL on the grey backdrop
+        ld a,b
+        or a
+        jr nz,.sc
+        ld b,14
+.sc:    add hl,de
         ld c,(hl)               ; C = char
         ld a,c
         cp 0x84                 ; the title logo: its colour is the palette entry LOGO_PAL
@@ -244,6 +253,59 @@ draw_cell:                      ; (char, colour) -> 6x8 image: kept in the atlas
         ld a,e
         cp 3
         jr nz,.al
+        ret
+
+; inst_check: the engine shows its instructions page by VIC_MEMPTR = $F6 (screen at $3C00 = the file TAXI_INST): switch the screen source to FBUF and the palette to dark text on grey
+inst_check:
+        ld a,(VIC+0x18)
+        cp 0xF6
+        ld a,(inst_on)
+        jr z,.is
+        or a
+        ret z
+        xor a                   ; leave
+        ld (inst_on),a
+        ld a,0xFF
+        ld (fbuf_id),a          ; FBUF no longer holds a known file: the title reloads it
+        ld hl,pal_tab
+        xor a
+        call pal_put
+        ld hl,pal_tab + 28
+        ld a,14
+        call pal_put
+        jr .all
+.is:    or a
+        ret nz
+        ld a,DIR_INST
+        call file_load
+        ld a,DIR_INST
+        ld (fbuf_id),a
+        ld a,1
+        ld (inst_on),a
+        ld hl,pal_tab + 30      ; backdrop = light grey, entry 14 = black
+        xor a
+        call pal_put
+        ld hl,pal_tab
+        ld a,14
+        call pal_put
+.all:   ld hl,DIRTYMAP
+        ld de,DIRTYMAP + 1
+        ld bc,124
+        ld (hl),0xFF
+        ldir
+        ld hl,1000
+        ld (dirty_cnt),hl
+        ret
+
+pal_put:                        ; palette entry A <- the two bytes at HL
+        out (VDP_C),a
+        ld a,0x90
+        out (VDP_C),a
+        ld a,(hl)
+        out (VDP_P),a
+        inc hl
+        ld a,(hl)
+        out (VDP_P),a
         ret
 
 ; animmap_addr: DE = cell offset -> HL = byte of ANIMMAP, A = bit mask (Z flag set = the cell does not show the animated glyph: see the caller's compare)

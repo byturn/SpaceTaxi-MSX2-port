@@ -149,3 +149,4 @@ SND_STOP        equ 0x8009
 SND_PAL         equ 0x800C
 SND_INIT        equ 0x8000
 SND_SPEAK       equ 0x800F
+inst_on         equ 0xC1CF              ; 1 = the instructions screen is shown (VIC_MEMPTR $F6): the screen codes come from FBUF (TAXI_INST)
