@@ -57,8 +57,6 @@ SPRRAM          equ PLAT_END
 SATTR           equ SPRRAM              ; 128 bytes: attribute table image (32 planes x y,x,pattern,0)
 SBUF            equ SPRRAM + 0x80       ; 48 bytes: one plane while uploading
 SKEY            equ SPRRAM + 0xB0       ; 8 words: frame record address shown in each slot (0 = none)
-SKIND           equ SPRRAM + 0xC0       ; 8 bytes: record kind per slot
-SYOFF           equ SPRRAM + 0xC8       ; 8 bytes: vertical correction (rows) of the record per slot
 spr_set         equ PV + 0x70           ; level sprite set 1..10 (index into 'CEFGKMPRWY'), 0 = none
 spr_slot        equ PV + 0x71
 muse_drawn      equ PV + 0x72
@@ -87,12 +85,8 @@ cv_dx           equ PV + 0xE2           ; word
 cv_dy           equ PV + 0xE4           ; word
 cv_r            equ PV + 0xE6
 cv_k            equ PV + 0xE7
-PMAP            equ SPRRAM + 0xD0       ; 8 bytes: first hardware plane of each slot
+PCOL            equ SPRRAM + 0xE0       ; 32 bytes: colour id of the image each hardware plane shows (0FFh = own colours of an explosion frame)
 PNEXT           equ SPRRAM + 0xD8       ; next free hardware plane while distributing planes
-CURN            equ SPRRAM + 0xD9       ; number of planes of the record being handled
-SBASE           equ SPRRAM + 0xE0       ; 8 bytes: first plane each slot was uploaded to
-XPAIR           equ SPRRAM + 0xDA       ; 1 = second plane pair of the current record is placed 16 dots to the right
-PHI             equ SPRRAM + 0xDB       ; lowest plane taken by single plane records (they are handed out downwards from 32)
 chr_found       equ PV + 0x84           ; chr_update: number of flagged glyphs
 chr_one         equ PV + 0x85           ; ... and the first one
 cc_next         equ PV + 0x86           ; conversion cache: next entry to replace

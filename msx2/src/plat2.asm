@@ -643,15 +643,30 @@ flush_dirty:                    ; draw the cells flagged in DIRTYMAP (the queue 
 .bud:   ld (fd_bud),hl
         ld hl,DIRTYMAP
         ld (fd_ptr),hl
-        ld hl,0
-        ld (fd_cell),hl
+        ld a,0xFF
+        ld (DIRTYMAP + 125),a   ; sentinel: the fast scan below always finds a non-zero byte
 .byte:  ld hl,(fd_ptr)
-        ld a,(hl)
+.sk:    ld a,(hl)
+        inc hl
         or a
-        jr z,.skipbyte
+        jr z,.sk
+        dec hl
+        ld (fd_ptr),hl
+        ld de,-DIRTYMAP
+        add hl,de               ; HL = byte index
+        ld a,l
+        cp 125
+        jr z,.alldone
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld (fd_cell),hl         ; first cell of this byte
         ld a,0x80
         ld (fd_mask),a
 .bit:   ld hl,(fd_ptr)
+        ld a,(hl)
+        or a
+        jr z,.nextb             ; the byte is empty now: the rest of its bits need no look
         ld a,(fd_mask)
         and (hl)
         jr z,.nbit
@@ -674,20 +689,11 @@ flush_dirty:                    ; draw the cells flagged in DIRTYMAP (the queue 
         srl a
         ld (fd_mask),a
         jr nz,.bit
-        jr .nextbyte
-.skipbyte:
-        ld hl,(fd_cell)
-        ld de,8
-        add hl,de
-        ld (fd_cell),hl
-.nextbyte:
-        ld hl,(fd_ptr)
+.nextb: ld hl,(fd_ptr)
         inc hl
         ld (fd_ptr),hl
-        ld de,DIRTYMAP + 125
-        or a
-        sbc hl,de
-        jr nz,.byte
+        jr .byte
+.alldone:
         xor a                   ; everything is drawn
         ld (fd_pend),a
         jr .done
@@ -1268,23 +1274,39 @@ chr_update:
         jr z,.fin
         ld a,(chr_one)
         jr .cp
-.many:  ld d,CHRFLAG >> 8
-.s:     ld e,(hl)
+.many:  ld d,CHRFLAG >> 8      ; several glyphs: one pass over the screen, 4 cells per round (this is the hot loop of levels with several animated glyphs)
+        ld b,250
+.s4:    ld e,(hl)
+        inc hl
         ld a,(de)
         or a
-        jr z,.sn
-        push bc
+        call nz,.hit
+        ld e,(hl)
+        inc hl
+        ld a,(de)
+        or a
+        call nz,.hit
+        ld e,(hl)
+        inc hl
+        ld a,(de)
+        or a
+        call nz,.hit
+        ld e,(hl)
+        inc hl
+        ld a,(de)
+        or a
+        call nz,.hit
+        djnz .s4
+        jr .fin
+.hit:   push bc
         push de
         push hl
+        dec hl
         call dirty_hl
         pop hl
         pop de
         pop bc
-.sn:    inc hl
-        dec bc
-        ld a,b
-        or c
-        jr nz,.s
+        ret
 .fin:   ld a,(chr_ovf)          ; forget the flags
         or a
         jr nz,.clr256
@@ -1472,12 +1494,29 @@ spr_lookup:
 .sfound:
         ld a,c
         ld (spr_set),a
-        ld hl,SKEY              ; force the slots to reload their frames
+        ld hl,SKEY              ; force the explosion slots to reload their frames
         ld de,SKEY + 1
         ld bc,15
         ld (hl),0
         ldir
-        ret
+        ld a,(spr_set)
+        or a
+        ret z
+        dec a
+        add a,a
+        add a,a
+        ld e,a
+        ld d,0
+        ld hl,setpat            ; the hazard patterns of the set -> pattern numbers SPR_HZ0..
+        add hl,de
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        ld b,(hl)
+        ex de,hl
+        ld c,SPR_HZ0
+        jp spr_load_pats
 ; ---- high scores in the cartridge SRAM: signature 'TXH1', the 250 byte table (C64 $4A89, EMB4), checksum
 hs_sig: db "TXH1"
 hs_sum:                         ; C = checksum of the table in DQ + 4
@@ -1607,7 +1646,9 @@ load_level:
         jr z,.nocheat
         ld a,e
         add a,'A'
+        push de                 ; spr_lookup clobbers DE: E = level index is used below
         call spr_lookup
+        pop de
 .nocheat:
         xor a
         ld (anim_pal),a
@@ -1811,14 +1852,28 @@ demo_load:
 demo_ids: db 'H','M','S','T'
 
 ; ------------------------------------------------------------------------------------------------ hardware sprites
-; Every C64 sprite slot owns 4 hardware planes (4*slot .. 4*slot+3): the record kind says which are used (OR pairs for 3-colour art, stacked planes for tall art).
-; Frames come from bank SPR (ptrmap / hazmap map the C64 sprite pointer to a record); a slot reloads its pattern / colour data only when its record changes.
+; Hardware planes are FIXED per C64 sprite slot (SLOTBASE / SLOTCAP: slots 0 and 2 four planes for the explosion frames, the others two planes, the two status panel
+; indicators are the planes 20, 21).  All the patterns that are shown are resident in the sprite pattern table (tools/mkrom.py build_sprites): a frame is just the
+; pattern number of a plane in the attribute table, and the line colours of a plane are rewritten only when the colour id of the image on it changes (PCOL).
+; Only the explosion frames (dynamic records) upload their pattern and colours into the window of their slot when the frame changes (SKEY).
 SPR_PAT         equ 0x7800 - 0x4000     ; VRAM addresses with R#14 = 1
 SPR_COL         equ 0x7400 - 0x4000
 SPR_ATTR        equ 0x7600 - 0x4000
-cur_kind        equ tmp0 + 12
-rec_addr        equ tmp0 + 10
+T_Y2            equ tmp0                ; update_sprites scratch: y / x of the second plane pair, planes left, flags, record, window, ...
+T_X2            equ tmp0 + 1
+T_N             equ tmp0 + 2
+T_FL            equ tmp0 + 3
+T_REC           equ tmp0 + 4
+T_DYN           equ tmp0 + 6
+T_J             equ tmp0 + 7
+T_DAT           equ tmp0 + 10
 vram_tmp        equ tmp0 + 14
+        ASSERT (VIC & 0xFF) == 0
+        ASSERT (SATTR & 0xFF) == 0
+
+SLOTBASE:       db 0,4,6,10,12,14,16,18         ; first hardware plane of each slot
+SLOTCAP:        db 4,2,4,2,2,2,2,2              ; planes of each slot
+DYNWIN:         db 0,0xFF,4,0xFF,0xFF,0xFF,0xFF,0xFF   ; pattern number of the explosion window of the slot (0FFh = none)
 
 sprite_init:
         ld hl,SPRRAM
@@ -1828,50 +1883,161 @@ sprite_init:
         ldir
         ld hl,SATTR
         ld b,32
-        ld c,0                  ; pattern number = plane * 4
 .i:     ld (hl),0xD9            ; y = 217: below the 212 lines (216 would end the sprite list)
         inc hl
         ld (hl),0
         inc hl
-        ld (hl),c
+        ld (hl),0               ; the patterns of the game planes are set at every frame
         inc hl
         ld (hl),0
         inc hl
-        ld a,c
-        add a,4
-        ld c,a
         djnz .i
-        ld hl,PMAP
-        ld b,8
-        xor a
-.pm:    ld (hl),a
-        inc hl
-        add a,4
-        djnz .pm
+        ld a,62 * 4             ; status panel planes 20, 21: patterns 62, 63
+        ld (SATTR + 20 * 4 + 2),a
+        ld a,63 * 4
+        ld (SATTR + 21 * 4 + 2),a
         xor a
         ld (spr_set),a
         ld (muse_drawn),a
+        ld a,1                  ; colour tables: transparent (colour id 0 of every plane)
+        ld b,14
+        call vdp_reg
+        ld hl,SPR_COL
+        call vdp_waddr
+        ld bc,0x0200
+        xor a
+.cz:    out (VDP_D),a
+        dec c
+        jr nz,.cz
+        djnz .cz
+        ld hl,BASEPAT           ; the patterns of the taxi, the walkers and the star
+        ld b,BASEPAT_N
+        ld c,SPR_N0
+        ; falls through
+
+; spr_load_pats: HL = patterns in bank SPR, B = count, C = first pattern number -> sprite pattern table
+spr_load_pats:
+        push hl
+        push bc
+        ld a,1
+        ld b,14
+        call vdp_reg
+        pop bc
+        ld l,c
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld de,SPR_PAT
+        add hl,de
+        call vdp_waddr
+        pop hl
+.l:     push bc
+        ld de,SBUF
+        ld bc,32
+        ld a,BANK_SPR
+        call bank_ldir          ; HL = next pattern
+        push hl
+        ld hl,SBUF
+        ld b,32
+        ld c,VDP_D
+        otir
+        pop hl
+        pop bc
+        djnz .l
         ret
 
-plane_base:                     ; A = first hardware plane of the current slot (PMAP); preserves HL, DE, BC
-        push hl
-        push de
+; sat_ptr: DE = attribute table entry of the first plane of the current slot
+sat_ptr:
         ld a,(spr_slot)
         ld e,a
         ld d,0
-        ld hl,PMAP
+        ld hl,SLOTBASE
         add hl,de
         ld a,(hl)
+        add a,a
+        add a,a
+        ld e,a
+        ld d,SATTR >> 8
+        ret
+
+; put_xy: A = pos (0, 1 = first pair, 2, 3 = second pair), B / C = y / x of the first pair: y, x -> (DE), DE += 2
+put_xy:
+        cp 2
+        jr nc,.s
+        ld a,b
+        ld (de),a
+        inc de
+        ld a,c
+        ld (de),a
+        inc de
+        ret
+.s:     ld a,(T_Y2)
+        ld (de),a
+        inc de
+        ld a,(T_X2)
+        ld (de),a
+        inc de
+        ret
+
+; pcol_chk: A = colour id of the image shown on the plane whose attribute entry is at DE: the colour table of the plane is rewritten if it holds another id.
+; Preserves HL, DE, BC.
+pcol_chk:
+        push hl
+        push de
+        push bc
+        ld c,a
+        ld a,e
+        rrca
+        rrca
+        and 31                  ; plane
+        ld e,a
+        ld d,0
+        ld hl,PCOL
+        add hl,de
+        ld a,(hl)
+        cp c
+        jr z,.same
+        ld (hl),c
+        ld l,c
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld bc,coltab
+        add hl,bc
+        push hl
+        ld l,e
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld bc,SPR_COL
+        add hl,bc
+        call vdp_waddr
+        pop hl
+        ld b,16
+        ld c,VDP_D
+        otir
+.same:  pop bc
         pop de
         pop hl
         ret
 
+; update_sprites: the C64 sprites (VIC shadow) -> attribute table
 update_sprites:
         xor a
         ld (muse_want),a
         ld (spr_slot),a
-        ld (PNEXT),a
-        ld (PHI),a              ; PHI = pass number            ; planes are handed out in slot order from plane 0: everything not used stays hidden
+        ld a,20
+        ld (PNEXT),a            ; the status panel indicators are the planes 20, 21
+        ld a,1
+        ld b,14
+        call vdp_reg
         ld hl,SATTR
         ld b,32
 .pf:    ld (hl),0xD9
@@ -1881,16 +2047,14 @@ update_sprites:
         inc hl
         djnz .pf
 .slot:  ld a,(spr_slot)
-        ld c,a
-        ld a,(VIC + 0x15)       ; sprite enable bit of this slot?
-        ld b,c
-        inc b
-.sh:    rrca
-        djnz .sh
-        jp nc,.off
-        ld hl,SCR + 0x3F8       ; sprite pointer
-        ld e,c
+        ld e,a
         ld d,0
+        ld hl,bit8
+        add hl,de
+        ld a,(VIC + 0x15)       ; sprite enable bit of this slot?
+        and (hl)
+        jp z,.off
+        ld hl,SCR + 0x3F8       ; sprite pointer
         add hl,de
         ld a,(hl)
         cp 0xDB                 ; MUSE letters: drawn into the background, no sprite
@@ -1931,201 +2095,171 @@ update_sprites:
         add hl,de
 .rec:   ld e,(hl)
         inc hl
-        ld d,(hl)               ; DE = record address in bank SPR
+        ld d,(hl)               ; DE = record
         ld a,d
         or e
         jp z,.off
-        ld (rec_addr),de
-        ld hl,(rec_addr)        ; number of planes of the record = highest used plane + 1
-        ld de,cur_kind
-        ld bc,1
-        ld a,BANK_SPR
-        call bank_ldir
-        ld a,(cur_kind)
-        ld c,4
-        bit 3,a
-        jr nz,.nn
-        dec c
-        bit 2,a
-        jr nz,.nn
-        dec c
-        bit 1,a
-        jr nz,.nn
-        dec c
-        bit 0,a
-        jr nz,.nn
-        dec c
-.nn:    ld a,c
-        ld (CURN),a
-        or a
-        jp z,.off
-        ld b,a
-        ld a,(PHI)              ; pass 0: records of two or more planes, pass 1: single plane records (they get the planes behind)
-        or a
-        ld a,b
-        jr nz,.pass1
-        cp 2
-        jp c,.next
-        jr .go
-.pass1: cp 2
-        jp nc,.next
-.go:    ld hl,PNEXT
-        ld b,(hl)
-        add a,b
-        cp 33
-        jp nc,.off              ; out of hardware planes
-        ld (hl),a
-        ld a,(spr_slot)
+        ld (T_REC),de
+        ld a,(spr_slot)         ; X (9 bits) -> the 240 dot screen by table
         ld e,a
         ld d,0
-        ld hl,PMAP
+        ld hl,bit8
         add hl,de
-        ld (hl),b
-        ld hl,SBASE             ; first plane changed: the patterns have to be uploaded again
-        add hl,de
-        ld a,(hl)
-        cp b
-        jr z,.sameb
-        ld (hl),b
+        ld a,(VIC + 0x10)
+        and (hl)
+        ld c,a                  ; C <> 0: X bit 8
         ld a,e
         add a,a
         ld l,a
-        ld h,0
-        ld bc,SKEY
-        add hl,bc
-        xor a
-        ld (hl),a
-        inc hl
-        ld (hl),a
-.sameb: ld a,(spr_slot)
-        add a,a
-        ld c,a
-        ld b,0
-        ld hl,SKEY
-        add hl,bc
-        ld bc,(rec_addr)
-        ld a,(hl)
-        cp c
-        jr nz,.upl
-        inc hl
-        ld a,(hl)
-        cp b
-        jr z,.pos
-        dec hl
-.upl:   ld (hl),c
-        inc hl
-        ld (hl),b
-        call upload             ; BC = record address, slot = spr_slot
-.pos:   ld a,(spr_slot)         ; X (9 bits) and Y of the slot
-        add a,a
-        ld e,a
-        ld d,0
-        ld hl,VIC
-        add hl,de
-        ld c,(hl)
-        inc hl
-        ld b,(hl)               ; C = X low, B = Y
-        ld a,(spr_slot)
-        ld d,a
+        ld h,VIC >> 8
+        ld e,(hl)
+        inc l
+        ld b,(hl)               ; B = Y
+        ld d,XTAB >> 8
+        ld a,c
+        or a
+        jr z,.x0
         inc d
-        ld a,(VIC + 0x10)
-.mb:    rrca
-        dec d
-        jr nz,.mb               ; carry = X bit 8
-        ld l,c
-        ld h,0
-        jr nc,.nm
-        inc h
-.nm:    ld de,-24               ; C64 screen x = X - 24
-        add hl,de
-        bit 7,h
-        jp nz,.hide
-        ld d,h
-        ld e,l
-        srl d
-        rr e
-        srl d
-        rr e
-        or a
-        sbc hl,de               ; * 3/4
-        ld de,8                 ; + the 8 dot margin
-        add hl,de
-        ld a,h
-        or a
-        jp nz,.hide
-        ld a,l
-        cp 241
-        jp nc,.hide
-        ld c,a                  ; attribute x
-        ld a,(spr_slot)         ; vertical correction of the shown record
-        ld e,a
-        ld d,0
-        ld hl,SYOFF
-        add hl,de
+.x0:    ld a,(de)
+        cp 0xFF
+        jp z,.next              ; off screen
+        ld c,a                  ; C = attribute x
         ld a,b
         sub 51                  ; attribute y = C64 screen y - 1 = Y - 50 - 1
-        add a,(hl)              ; + rows the art was trimmed at the top
         ld b,a
-        call plane_base         ; SATTR of the slot's first plane
-        add a,a
-        add a,a
-        ld l,a
-        ld h,0
-        ld de,SATTR
-        add hl,de
-        ld a,(spr_slot)         ; kind of the record shown
+        ld hl,(T_REC)
+        ld e,(hl)               ; planes of the record
+        inc hl
+        ld d,(hl)               ; flags
+        inc hl
+        ld a,d
+        ld (T_FL),a
+        ld a,(hl)               ; rows the art was trimmed at the top
+        inc hl
+        add a,b
+        ld b,a                  ; B = y of the first pair
+        bit 7,d
+        jr nz,.xp
+        add a,16                ; the second pair of planes is 16 lines down ...
+        ld (T_Y2),a
+        ld a,c
+        ld (T_X2),a
+        jr .cap
+.xp:    ld a,b                  ; ... or (flags bit 7) 16 dots to the right
+        ld (T_Y2),a
+        ld a,c
+        add a,16
+        ld (T_X2),a
+.cap:   ld a,e
+        ld (T_N),a
+        ld a,(spr_slot)         ; at most the planes of the slot
+        push hl
         ld e,a
         ld d,0
-        push hl
-        ld hl,SKIND
+        ld hl,SLOTCAP
         add hl,de
         ld a,(hl)
         pop hl
-        ld d,a
-        rlca                    ; kind bit 7: the second pair of planes sits to the right
-        and 1
-        ld (XPAIR),a
-        ld e,0
-.pl:    srl d
-        jr nc,.ph
-        ld a,e
-        cp 2
-        jr c,.top
-        ld a,(XPAIR)
-        or a
-        jr nz,.rt
-        ld a,b
-        add a,16                ; the second pair of planes is 16 lines down ...
-        ld (hl),a
-        inc hl
-        ld (hl),c
-        dec hl
-        jr .pn
-.rt:    ld (hl),b               ; ... or (kind bit 7) 16 dots to the right
-        inc hl
-        ld a,c
-        add a,16
-        ld (hl),a
-        dec hl
-        jr .pn
-.top:   ld (hl),b
-        inc hl
-        ld (hl),c
-        dec hl
-        jr .pn
-.ph:    ld (hl),0xD9
-.pn:    inc hl
-        inc hl
-        inc hl
-        inc hl
-        inc e
-        ld a,(CURN)
+        ld e,a
+        ld a,(T_N)
         cp e
-        jr nz,.pl
-        jr .next
+        jr c,.cl
+        ld a,e
+.cl:    ld (T_N),a
+        ld a,(T_FL)
+        bit 6,a
+        jr nz,.dyn
+        push hl
+        call sat_ptr
+        pop hl
+.rl:    ld a,(hl)               ; colour id
+        inc hl
+        call pcol_chk
+        ld a,(hl)               ; pos
+        inc hl
+        call put_xy
+        ld a,(hl)               ; pattern number * 4
+        inc hl
+        ld (de),a
+        inc de
+        inc de
+        ld a,(T_N)
+        dec a
+        ld (T_N),a
+        jr nz,.rl
+        jp .next
+.dyn:   ld a,(spr_slot)         ; explosion frame: pattern / colours are uploaded into the window of the slot when the frame changes
+        ld e,a
+        ld d,0
+        push hl
+        ld hl,DYNWIN
+        add hl,de
+        ld a,(hl)
+        pop hl
+        cp 0xFF
+        jp z,.next
+        ld (T_DYN),a
+        ld e,(hl)               ; data address in bank SPR
+        inc hl
+        ld d,(hl)
+        inc hl
+        ld (T_DAT),de
+        push hl                 ; HL = pos bytes
+        ld a,(spr_slot)
+        add a,a
+        ld e,a
+        ld d,0
+        ld hl,SKEY
+        add hl,de
+        ld de,(T_REC)
+        ld a,(hl)
+        cp e
+        jr nz,.up
+        inc hl
+        ld a,(hl)
+        cp d
+        jr nz,.upm
+        ld a,(spr_slot)         ; the same frame: its colours must still be on the plane
+        ld e,a
+        ld d,0
+        ld hl,SLOTBASE
+        add hl,de
+        ld e,(hl)
+        ld hl,PCOL
+        add hl,de
+        ld a,(hl)
+        cp 0xFF
+        jr z,.nup
+        jr .up2
+.upm:   dec hl
+.up:    ld (hl),e
+        inc hl
+        ld (hl),d
+.up2:   push bc
+        call dyn_upload
+        pop bc
+.nup:   call sat_ptr
+        pop hl
+.dl:    ld a,(hl)               ; pos
+        inc hl
+        call put_xy
+        ld a,(T_DYN)
+        add a,a
+        add a,a
+        ld (de),a
+        inc de
+        inc de
+        ld a,(T_DYN)
+        inc a
+        ld (T_DYN),a
+        ld a,(T_N)
+        dec a
+        ld (T_N),a
+        jr nz,.dl
+        jp .next
 .muse:  ld a,1
         ld (muse_want),a
-.off:   ld a,(spr_slot)         ; slot not shown: hide its planes and forget its record
+.off:   ld a,(spr_slot)         ; slot not shown: forget its record
         add a,a
         ld e,a
         ld d,0
@@ -2135,21 +2269,11 @@ update_sprites:
         ld (hl),a
         inc hl
         ld (hl),a
-.hide:
 .next:  ld a,(spr_slot)
         inc a
         ld (spr_slot),a
         cp 8
         jp nz,.slot
-        ld a,(PHI)
-        or a
-        jr nz,.passes_done
-        inc a
-        ld (PHI),a
-        xor a
-        ld (spr_slot),a
-        jp .slot
-.passes_done:
         call panel_sprites
         ld a,1                  ; attribute table -> VRAM
         ld b,14
@@ -2161,6 +2285,68 @@ update_sprites:
         ld c,VDP_D
         otir
         ret
+
+; dyn_upload: pattern (32) and colours (16) of the planes of the dynamic record (data at T_DAT in bank SPR, T_N planes) into the window of the slot
+dyn_upload:
+        xor a
+        ld (T_J),a
+        ld hl,(T_DAT)
+.u:     ld de,SBUF
+        ld bc,48
+        ld a,BANK_SPR
+        call bank_ldir
+        push hl
+        ld a,(T_DYN)
+        ld hl,T_J
+        add a,(hl)
+        ld l,a                  ; pattern number of the window
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld de,SPR_PAT
+        add hl,de
+        call vdp_waddr
+        ld hl,SBUF
+        ld b,32
+        ld c,VDP_D
+        otir
+        ld a,(spr_slot)
+        ld e,a
+        ld d,0
+        ld hl,SLOTBASE
+        add hl,de
+        ld a,(T_J)
+        add a,(hl)              ; plane
+        ld e,a
+        ld hl,PCOL
+        add hl,de
+        ld (hl),0xFF            ; its colours are not a colour id any more
+        ld l,e
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld de,SPR_COL
+        add hl,de
+        call vdp_waddr
+        ld hl,SBUF + 32
+        ld b,16
+        ld c,VDP_D
+        otir
+        pop hl
+        ld a,(T_J)
+        inc a
+        ld (T_J),a
+        ld e,a
+        ld a,(T_N)
+        cp e
+        jr nz,.u
+        ret
+bit8:   db 1,2,4,8,16,32,64,128
 muse_update:
         ld a,(muse_want)
         or a
@@ -2297,7 +2483,9 @@ pnl_up:
         ld b,14
         call vdp_reg
         pop bc
-        ld l,c
+        ld a,c
+        add a,42                ; pattern number 62, 63
+        ld l,a
         ld h,0
         add hl,hl
         add hl,hl
@@ -2380,98 +2568,6 @@ pnl_build:
         ret
 
 ; upload: BC = record address (bank SPR), slot = spr_slot: kind byte -> SKIND, patterns and line colours of the used planes -> VRAM, unused planes get colour 0
-upload:
-        push bc
-        ld a,1
-        ld b,14
-        call vdp_reg
-        pop bc
-        ld h,b
-        ld l,c
-        ld de,cur_kind
-        ld bc,2
-        ld a,BANK_SPR
-        call bank_ldir          ; kind, yoff -> cur_kind, cur_kind + 1; HL now points at the first plane
-        ld (rec_addr),hl
-        ld a,(spr_slot)
-        ld e,a
-        ld d,0
-        ld hl,SKIND
-        add hl,de
-        ld a,(cur_kind)
-        ld (hl),a
-        ld hl,SYOFF
-        add hl,de
-        ld a,(cur_kind + 1)
-        ld (hl),a
-        ld c,0                  ; plane k
-.up:    push bc
-        call plane_base         ; VRAM plane number p = first plane of the slot + k
-        add a,c
-        ld (vram_tmp),a
-        ld a,(cur_kind)
-        ld b,c
-        inc b
-.kb:    rrca
-        djnz .kb
-        jr c,.used
-        ld a,(vram_tmp)         ; unused plane: colours 0 (transparent)
-        ld l,a
-        ld h,0
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        ld de,SPR_COL
-        add hl,de
-        call vdp_waddr
-        ld b,16
-        xor a
-.zc:    out (VDP_D),a
-        djnz .zc
-        jr .nxt
-.used:  ld hl,(rec_addr)
-        ld de,SBUF
-        ld bc,48
-        ld a,BANK_SPR
-        call bank_ldir
-        ld (rec_addr),hl
-        ld a,(vram_tmp)         ; patterns: SPR_PAT + p * 32
-        ld l,a
-        ld h,0
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        ld de,SPR_PAT
-        add hl,de
-        call vdp_waddr
-        ld hl,SBUF
-        ld b,32
-        ld c,VDP_D
-        otir
-        ld a,(vram_tmp)         ; colours: SPR_COL + p * 16
-        ld l,a
-        ld h,0
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        ld de,SPR_COL
-        add hl,de
-        call vdp_waddr
-        ld hl,SBUF + 32
-        ld b,16
-        ld c,VDP_D
-        otir
-.nxt:   pop bc
-        inc c
-        ld a,(CURN)
-        cp c
-        jr nz,.up
-        ret
-
 ; draw_muse: the publisher logo bitmap goes straight into the background (SCREEN 5, line 176, x = 88)
 draw_muse:
         ld a,1

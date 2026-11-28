@@ -471,6 +471,8 @@ chr_mark:
         pop af
         ret
 
+        ALIGN 8
+dbit:   db 0x80,0x40,0x20,0x10,8,4,2,1
 ; dirty_hl: HL = Z80 address that was just written; if it is a screen/color RAM cell (< 1000) it is queued for redrawing.
 ; Preserves everything including flags.
 dirty_hl:
@@ -560,7 +562,13 @@ dirty_hl:
         cp (hl)
         pop hl
         jr z,.pop
-.ok2:   ld c,l                  ; bitmap: byte = off >> 3, bit = off & 7
+.ok2:   ld a,l                  ; bitmap: byte = off >> 3, bit mask from the table dbit
+        and 7
+        or dbit & 0xFF
+        ld e,a
+        ld d,dbit >> 8
+        ld a,(de)
+        ld c,l
         ld b,h
         srl b
         rr c
@@ -568,15 +576,6 @@ dirty_hl:
         rr c
         srl b
         rr c                    ; BC = off >> 3
-        ld a,l
-        and 7
-        ld e,a
-        ld a,0x80
-        jr z,.m
-.sh:    srl a
-        dec e
-        jr nz,.sh
-.m:     ex de,hl                ; DE = offset
         ld hl,DIRTYMAP
         add hl,bc
         ld b,a

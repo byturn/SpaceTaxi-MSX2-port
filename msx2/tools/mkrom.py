@@ -91,28 +91,40 @@ TITLE_CREDIT = 'MSX2 Conversion Byturn 2026'
 
 
 def build_sprites():
-    """Frame records for the hardware sprites: [kind][yoff][48 bytes per plane: 32 pattern + 16 line colors], kind bit k = plane 4*slot+k used.
-    yoff = rows the art must move down so that its LAST row sits on the last row of the C64 sprite (feet / wheels on the ground); the art files
-    are trimmed to their first row, so without it everything would float a few lines above the ground.
-    Returns (bank bytes, ptrmap {c64 sprite pointer: address}, hazmap {set letter: {index: address}})."""
+    """Hardware sprite data (see plat2.asm "hardware sprites").  Every plane image (16x16 pattern 32 bytes + 16 line colours) of the taxi, the walkers, the star
+    and the hazards of a level is RESIDENT in the sprite pattern table: pattern number 8.. = taxi / walkers / star (loaded once), SPR_HZ0.. = the level's
+    hazard set (loaded when the level loads); numbers 0..7 are the windows of the two slots that show the 4 plane explosion frames (uploaded when a frame is
+    shown), 62 / 63 the status panel indicators.  The line colours of a plane are constant per image: they are shared in a table (coltab, ids), and the
+    hardware planes of a slot are fixed, so a colour table is only rewritten when the image shown on the plane has another colour id.
+    Records (bank 3, labels): [n planes][flags: bit 6 = dynamic, bit 7 = second pair of planes to the right][yoff] then per plane (colour id, pos, pattern byte)
+    (pos 0/1 = first pair, 2/3 = second pair, 16 lines down or 16 dots right); dynamic: dw data address in bank SPR (n x (32 pattern + 16 colour bytes)), n pos bytes.
+    yoff = rows the art must move down so that its LAST row sits on the last row of the C64 sprite (feet / wheels on the ground).
+    Returns (bank 8 bytes, asm lines of the records and tables, ptr {c64 sprite pointer: label}, haz {set: {index: label}})."""
     for t in ('build_sprites.py', 'build_walkers.py', 'build_fx.py'):
         subprocess.run([sys.executable, '-I', os.path.join(HERE, t)], cwd=ROOT, capture_output=True, check=True)
     from dump_walkers import mcrows
     OUT = os.path.join(ROOT, 'out')
     rd = lambda n: open(os.path.join(OUT, n), 'rb').read()
-    recs = bytearray()
     BASE = 0x8000
+    N0 = 8
+    colors = [bytes(16)]                        # id 0 = all transparent (the state of the colour table after reset)
 
-    def add(kind, yoff, planes):
-        a = BASE + len(recs)
-        recs.append(kind)
-        recs.append(yoff & 0xFF)
-        for pl in planes: recs.extend(pl)
-        return a
+    def norm(pat, col):
+        """the colour of a line without dots is irrelevant: give it the colour of the other lines when those are all the same (shares tables)"""
+        used = [r for r in range(16) if pat[r] or pat[16 + r]]
+        nz = {col[r] for r in used if col[r]}
+        if len(nz) == 1:
+            return bytes([nz.pop()] * 16)
+        if not used:
+            return bytes(16)
+        return bytes(col)
+
+    def cid(col):
+        if col not in colors: colors.append(col)
+        return colors.index(col)
     empty = lambda pl: not any(pl[:32])
 
     def art_last(planes):
-        """last row (0..31 across stacked pairs handled by the caller: here 0..15) with a dot in any plane"""
         last = -1
         for pl in planes:
             for r in range(16):
@@ -122,27 +134,48 @@ def build_sprites():
     def src_rows(ptrv):
         ys = [y for y, r in enumerate(mcrows(ptrv)) if r.strip('.')]
         return ys[0], ys[-1]
-    ptr = {}
+    ptr, haz, L = {}, {}, []
+    base = bytearray()                          # resident patterns of the taxi, walkers and star (pattern number N0 + i)
+
+    def add_base(pat):
+        base.extend(pat[:32])
+        return N0 + len(base) // 32 - 1
+
+    def res_rec(label, yoff, ents):             # ents: [(pos, pattern number, colour id)]
+        L.append('%s: db %d,0,%d%s' % (label, len(ents), yoff & 0xFF, ''.join(',%d,%d,%d' % (c, p, n * 4) for p, n, c in ents)))
     taxi = rd('taxi_sprites.bin')
     for i, p in enumerate((0xC0, 0xC1, 0xDC, 0xDD)):
         f = taxi[i * 96:(i + 1) * 96]
         pls = [f[:48], f[48:]]
-        ptr[p] = add(0x03, src_rows(p)[1] - art_last(pls), pls)
+        ents = [(k, add_base(pl), cid(norm(pl[:32], pl[32:48]))) for k, pl in enumerate(pls)]
+        ptr[p] = 'rec_%02X' % p
+        res_rec(ptr[p], src_rows(p)[1] - art_last(pls), ents)
     wk = rd('walker_sprites.bin')
     for i in range(len(wk) // 96):
         f = wk[i * 96:(i + 1) * 96]
         pls = [f[:48], f[48:]]
         p = 0xC2 + i
-        ptr[p] = add(0x03, src_rows(p)[1] - art_last(pls), pls)
+        ents = [(k, add_base(pl), cid(norm(pl[:32], pl[32:48]))) for k, pl in enumerate(pls)]
+        ptr[p] = 'rec_%02X' % p
+        res_rec(ptr[p], src_rows(p)[1] - art_last(pls), ents)
+    star = bytearray(48)                # $DA: the level intro star (plus, 5x3 dots in a 24x21 hires sprite, rows 8-10) -> 1 plane, yellow
+    for r, (lo, hi) in enumerate(((0x00, 0xC0), (0x01, 0xE0), (0x00, 0xC0))):
+        star[r], star[16 + r], star[32 + r] = lo, hi, 0x01
+    ptr[0xDA] = 'rec_DA'
+    res_rec('rec_DA', 10 - 2, [(0, add_base(bytes(star)), cid(norm(star[:32], star[32:48])))])
+    nbase = len(base) // 32
+    hz0 = N0 + nbase
+    # ---- explosion / thrust frames: dynamic (the pattern is uploaded into the window of the slot when a frame appears)
+    dyn = bytearray()
     ex = rd('explosion_sprites.bin')
     top = min(src_rows(0xCC + i)[0] for i in range(len(ex) // 192))     # the explosion art is cropped to the union of all frames
+    dyn_at = []
     for i in range(len(ex) // 192):
         f = ex[i * 192:(i + 1) * 192]
-        pl = [f[k * 48:(k + 1) * 48] for k in range(4)]
+        pl = [bytearray(f[k * 48:(k + 1) * 48]) for k in range(4)]
         p = 0xCC + i
         kind = 0x0F
         if p in (0xD1, 0xD2, 0xD5):      # thrust puff on the right: the 16 dot wide frame is too narrow, move it into a second plane pair 16 dots right
-            pl = [bytearray(x) for x in pl]
             for k in (0, 1):
                 for r in range(16):
                     if pl[k][16 + r] & 1:        # column 15
@@ -150,44 +183,79 @@ def build_sprites():
                         pl[k + 2][r] |= 0x20     # column 18 of the frame
                         pl[k + 2][32 + r] = pl[k][32 + r]
             kind = 0x8F
-        ptr[p] = add(0x03, top, pl[:2]) if empty(pl[2]) and empty(pl[3]) else add(kind, top, pl)
-    star = bytearray(48)                # $DA: the level intro star (plus, 5x3 dots in a 24x21 hires sprite, rows 8-10) -> 1 plane, yellow
-    for r, (lo, hi) in enumerate(((0x00, 0xC0), (0x01, 0xE0), (0x00, 0xC0))):
-        star[r], star[16 + r], star[32 + r] = lo, hi, 0x01
-    ptr[0xDA] = add(0x01, 10 - 2, [bytes(star)])
+        if empty(pl[2]) and empty(pl[3]): pl, kind = pl[:2], 0x03
+        dyn_at.append((p, len(pl), 0x80 if kind == 0x8F else 0, len(dyn)))
+        for q in pl: dyn.extend(q)
+    # ---- hazards
     names = []
     for ln in open(os.path.join(ROOT, 'art', 'hazards.txt'), encoding='utf-8'):
         if ln.startswith('['): names.append(ln[1:ln.index(']')])
     hz = rd('hazard_sprites.bin')
-    # per level sprite set: top row of the union box of its (non-data) frames, as in build_fx.gen_set
     set_top = {}
-    for L in SPR_SETS:
-        d = load_prg('SPRITES_%s' % L)[1]
+    for S in SPR_SETS:
+        d = load_prg('SPRITES_%s' % S)[1]
         ys = []
         for b in range(len(d) // 64):
             blk = d[b * 64:b * 64 + 63]
             n = sum(bin(x).count('1') for x in blk)
             if n == 0 or n > 230: continue
             ys += [y for y in range(21) if any(blk[y * 3:y * 3 + 3])]
-        set_top[L] = min(ys)
-    haz = {}
+        set_top[S] = min(ys)
+    setpats = {S: [] for S in SPR_SETS}
     for i, n in enumerate(names):
+        S = n[0]
         f = hz[i * 96:(i + 1) * 96]
-        top_, bot = f[:48], f[48:]
-        yo = set_top[n[0]]
-        haz.setdefault(n[0], {})[int(n[1:])] = add(0x01, yo, [top_]) if empty(bot) else add(0x05, yo, [top_, bot])
-    assert len(recs) <= BANK, len(recs)
-    return bytes(recs), ptr, haz
+        planes = [(0, f[:48])] + ([] if empty(f[48:]) else [(2, f[48:])])
+        ents = []
+        for pos, pl in planes:
+            pat = bytes(pl[:32])
+            if pat not in setpats[S]: setpats[S].append(pat)
+            ents.append((pos, hz0 + setpats[S].index(pat), cid(norm(pl[:32], pl[32:48]))))
+        lab = 'hrec_%s_%d' % (S, int(n[1:]))
+        haz.setdefault(S, {})[int(n[1:])] = lab
+        res_rec(lab, set_top[S], ents)
+    assert all(hz0 + len(v) <= 62 for v in setpats.values()), {k: len(v) for k, v in setpats.items()}
+    # ---- bank 8: base patterns, hazard set patterns, dynamic data
+    bank8 = bytearray(base)
+    sets_at = {}
+    for S in SPR_SETS:
+        sets_at[S] = (BASE + len(bank8), len(setpats[S]))
+        for pat in setpats[S]: bank8.extend(pat)
+    dyn_base = BASE + len(bank8)
+    bank8.extend(dyn)
+    for p, n, fl, off in dyn_at:
+        lab = 'rec_%02X' % p
+        ptr[p] = lab
+        pos = [0, 1] if n == 2 else [0, 1, 2, 3]
+        L.append('%s: db %d,%d,%d : dw 0x%04X : db %s' % (lab, n, 0x40 | fl, top & 0xFF, dyn_base + off, ','.join(map(str, pos))))
+    assert len(colors) < 255
+    A = ['; generated by tools/mkrom.py (build_sprites): sprite frame records, colour tables, pointer maps', 'SPR_N0 equ %d' % N0, 'SPR_HZ0 equ %d' % hz0,
+         'BASEPAT equ 0x%04X' % BASE, 'BASEPAT_N equ %d' % nbase]
+    A += L
+    A.append('coltab:   ; %d colour tables of 16 lines (id 0 = transparent)' % len(colors))
+    for c in colors: A.append('        db ' + ','.join(str(x) for x in c))
+    A.append('setpat:   ; per level set: address of its patterns in bank SPR, count')
+    for S in SPR_SETS: A.append('        dw 0x%04X : db %d,0' % sets_at[S])
+    A.append('        ALIGN 256')
+    A.append('XTAB:     ; C64 sprite X (9 bits) -> x on the 240 dot screen (X - 24) * 3/4 + 8, 255 = outside')
+    for x9 in range(512):
+        xs = x9 - 24
+        v = xs - (xs >> 2) + 8 if xs >= 0 else 999
+        if x9 % 16 == 0: A.append('        db ')
+        A[-1] += ('%d' % (v if v < 241 else 255)) + (',' if x9 % 16 != 15 else '')
+    return bytes(bank8), A, ptr, haz
 
 
-def gen_sprmap(ptr, haz):
-    L = ['; generated by tools/mkrom.py: C64 sprite pointer -> frame record address (bank SPR), 0 = not drawn', 'ptrmap:']
+def gen_sprmap(A, ptr, haz):
+    L = list(A)
+    L.append('; C64 sprite pointer -> frame record (bank 3), 0 = not drawn')
+    L.append('ptrmap:')
     for r in range(0, 256, 8):
-        L.append('        dw ' + ','.join('0x%04X' % ptr.get(r + k, 0) for k in range(8)))
+        L.append('        dw ' + ','.join(ptr.get(r + k, '0') for k in range(8)))
     L.append('hazmap:    ; 10 sets x 16 pointers ($80 + index) of the level sprite files C E F G K M P R W Y')
     for ch in SPR_SETS:
         h = haz.get(ch, {})
-        L.append('        dw ' + ','.join('0x%04X' % h.get(k, 0) for k in range(16)))
+        L.append('        dw ' + ','.join(h.get(k, '0') for k in range(16)))
     L.append('spr_sets:  db "%s"' % SPR_SETS)
     open(os.path.join(SRC, 'sprmap.inc'), 'w').write(chr(10).join(L) + chr(10))
 
@@ -391,8 +459,8 @@ def main():
     open(os.path.join(SRC, 'bank_hooks.asm'), 'w').write('\n'.join(hk) + '\n')
     asm('bank_hooks.asm', os.path.join(BUILD, 'hooks.bin'), os.path.join(BUILD, 'hooks.sym'))
     # --- sprites (needed by plat2: pointer tables)
-    sprbank, sptr, shaz = build_sprites()
-    gen_sprmap(sptr, shaz)
+    sprbank, sprasm, sptr, shaz = build_sprites()
+    gen_sprmap(sprasm, sptr, shaz)
     gen_muse()
     # --- bank 3: plat2
     asm('plat2.asm', os.path.join(BUILD, 'plat2.bin'), os.path.join(BUILD, 'plat2.sym'))
