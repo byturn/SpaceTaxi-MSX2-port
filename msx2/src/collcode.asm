@@ -481,13 +481,13 @@ cv_row: ld hl,(cv_rowp)         ; row mask -> 24 dot window (W2 W1 W0) shifted b
         ld a,(cv_flags)
         ld e,a
         ld a,(cv_gr)
-        ld ixl,a
+        ld d,a                  ; D = glyph row (IX must stay intact: it walks the sprite table of cv_bg)
         ld iy,gp
         bit 0,e
         jr z,.c1
         ld l,(iy+0)
         ld h,(iy+1)
-        ld a,ixl
+        ld a,d
         or l
         ld l,a
         ld a,(rowA)
@@ -497,7 +497,7 @@ cv_row: ld hl,(cv_rowp)         ; row mask -> 24 dot window (W2 W1 W0) shifted b
         jr z,.c2
         ld l,(iy+2)
         ld h,(iy+3)
-        ld a,ixl
+        ld a,d
         or l
         ld l,a
         ld a,(rowA + 1)
@@ -507,7 +507,7 @@ cv_row: ld hl,(cv_rowp)         ; row mask -> 24 dot window (W2 W1 W0) shifted b
         jr z,.c3
         ld l,(iy+4)
         ld h,(iy+5)
-        ld a,ixl
+        ld a,d
         or l
         ld l,a
         ld a,(rowA + 2)
@@ -517,7 +517,7 @@ cv_row: ld hl,(cv_rowp)         ; row mask -> 24 dot window (W2 W1 W0) shifted b
         ret z
         ld l,(iy+6)
         ld h,(iy+7)
-        ld a,ixl
+        ld a,d
         or l
         ld l,a
         ld a,(rowA + 3)
