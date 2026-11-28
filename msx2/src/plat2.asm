@@ -2480,6 +2480,11 @@ update_sprites:
         cp (hl)
         jr z,.wsame
         ld (hl),a               ; the slots change planes: the explosion windows have to be loaded again
+        ld hl,SBLK
+        ld de,SBLK + 1
+        ld bc,7
+        ld (hl),0
+        ldir
         ld hl,SKEY
         ld de,SKEY + 1
         ld bc,15
@@ -2555,6 +2560,12 @@ update_sprites:
         or e
         jp z,.off
         ld (T_REC),de
+        ld a,(spr_slot)         ; the slot shows something: its planes are not blank any more
+        ld e,a
+        ld d,0
+        ld hl,SBLK
+        add hl,de
+        ld (hl),d
         ld a,(spr_slot)         ; X (9 bits) -> the 240 dot screen by table
         ld e,a
         ld d,0
@@ -2720,7 +2731,16 @@ update_sprites:
         jp .next
 .muse:  ld a,1
         ld (muse_want),a
-.off:   ld b,0                  ; slot not shown: blank its planes, forget its record
+.off:   ld a,(spr_slot)         ; slot not shown: blank its planes (once), forget its record
+        ld e,a
+        ld d,0
+        ld hl,SBLK
+        add hl,de
+        ld a,(hl)
+        or a
+        jp nz,.next             ; blank already
+        inc (hl)
+        ld b,0
         call slot_clr
         ld a,(spr_slot)
         add a,a

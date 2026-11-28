@@ -165,3 +165,4 @@ gate_dirty      equ 0xF2FE              ; 1 = the glyph $67 changed: the two pat
 gate_sig        equ 0xF2FF              ; MSX colour last uploaded (0FFh = none)
 GATE_PLANE      equ 22
 GATE_PAT        equ 60
+SBLK            equ SPRRAM + 0xC0       ; 8 bytes: 1 = the planes of the C64 slot are already blank (an unused slot costs nothing at the next frame sync)
