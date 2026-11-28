@@ -1,6 +1,6 @@
 # env HOLD ("t mask dur ..."), T1 T2: log PSG register changes (R0-R10) -> build/peek.txt
 proc press {row bit dur} { keymatrixdown $row $bit; after time $dur [list keymatrixup $row $bit] }
-foreach t {12 15 18 21 24 27} { after time $t [list press 8 1 0.4] }
+foreach t {12 15 18 21 24 27 30 33} { after time $t [list press 8 1 0.4] }
 if {[info exists ::env(HOLD)]} { foreach {t m d} $::env(HOLD) { after time $t [list press 8 $m $d] } }
 set ::log {}; set ::last ""
 proc s {} {
