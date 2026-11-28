@@ -115,6 +115,7 @@ frame_sync:                     ; wait for the next vblank, then bring the scree
         ld a,(chr_any)
         or a
         call nz,chr_update
+        call wave_step
         call flush_dirty
         jp muse_update
 
@@ -1173,6 +1174,51 @@ do_merge:                       ; A = i: gink[i] |= gink[i+1], the rest moves do
         ret
 
 ; chr_update: rebuild the flagged 6x8 glyphs, then queue the cells showing any of them with ONE pass over the screen
+; wave_step: the title logo glyph $84 changed: its cells are queued in 5 groups of 8 columns, one group per frame from the left (a wave), so that a step of the animation
+; costs about a fifth of the cells per frame instead of all 103 at once
+wave_step:
+        ld a,(wave_cnt)
+        or a
+        jr nz,.go
+        ld a,(wave_req)
+        or a
+        ret z
+        xor a
+        ld (wave_req),a
+        ld a,5
+        ld (wave_cnt),a
+.go:    ld hl,wave_cnt
+        ld a,5
+        sub (hl)                ; group 0..4
+        dec (hl)
+        add a,a
+        add a,a
+        add a,a                 ; first column
+        ld e,a
+        ld d,0
+        ld hl,SCR
+        add hl,de
+        ld b,25
+.row:   push bc
+        push hl
+        ld b,8
+.col:   ld a,(hl)
+        cp 0x84
+        jr nz,.n
+        push bc
+        push hl
+        call dirty_hl
+        pop hl
+        pop bc
+.n:     inc hl
+        djnz .col
+        pop hl
+        ld de,40
+        add hl,de
+        pop bc
+        djnz .row
+        ret
+
 chr_cur         equ tmp0 + 8
 chr_update:
         xor a
@@ -1265,6 +1311,8 @@ chr_update:
         cp 1
         jr nz,.many
         ld a,(chr_one)          ; the usual case: one glyph (an animation): look for it with CPIR
+        cp 0x84
+        jr z,.wave              ; the title logo (103 cells): redrawn as a wave over the next frames (wave_step)
 .cp:    cpir
         jr nz,.fin
         push bc
@@ -1278,6 +1326,9 @@ chr_update:
         jr z,.fin
         ld a,(chr_one)
         jr .cp
+.wave:  ld a,1
+        ld (wave_req),a
+        jr .fin
 .many:  ld d,CHRFLAG >> 8      ; several glyphs: one pass over the screen, 4 cells per round (this is the hot loop of levels with several animated glyphs)
         ld b,250
 .s4:    ld e,(hl)

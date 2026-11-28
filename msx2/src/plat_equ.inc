@@ -51,6 +51,8 @@ gdc             equ PV + 0x60           ; destination columns (6)
 gw              equ PV + 0x68           ; ink width
 gbest           equ PV + 0x69           ; best merge cost / index
 gbesti          equ PV + 0x6A
+wave_cnt        equ PV + 0x6B           ; title logo: groups of columns (5 .. 1) still to be redrawn after a change of glyph $84
+wave_req        equ PV + 0x6C           ; the glyph changed again: start another wave when this one is done
 
 ; ---- sprite RAM (after FBUF)
 SPRRAM          equ PLAT_END
