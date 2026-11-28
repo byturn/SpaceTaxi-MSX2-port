@@ -336,7 +336,9 @@ def gen_animphase():
         L.append('        db ' + ','.join('0x%02X' % v for v in rows))
     # ELECTROIDS: the conveyor glyph $7C rotates its 8 bit rows one bit per step (8 phases).  In a 6 dot cell one turn is 6 dots = 3 phases of 2 dots.
     import glyph6
-    g0 = [glyph6.area_row(b) >> 2 for b in bytes.fromhex('0205058598A0A040')]
+    # the original wave (8 dots: 02 05 05 85 98 A0 A0 40) redrawn by hand in 6 dots: the peak, the two sides (a gap between them) and the valley stay connected
+    # (dropping source columns made isolated dashes, a screw thread)
+    g0 = [0b000010, 0b000101, 0b000101, 0b100101, 0b101100, 0b101000, 0b101000, 0b010000]
     L.append('; glyph $7C (conveyor of ELECTROIDS): 3 phases, each 2 dots further right')
     for k in range(3):
         n = 2 * k
