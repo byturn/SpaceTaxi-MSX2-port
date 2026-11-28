@@ -143,3 +143,7 @@ Known risks: pointer values stored in tables that are built at run time are not 
 - Hiscores: the 250 byte table (C64 $4A89) is kept in the cartridge SRAM (ROM type ASCII16SRAM2, SRAM bank selected by writing $10 to the page 2 register): signature 'TXH1' + table + checksum; `hs_load` (on LOAD "HISCORES/TAXI") / `save_file` (SAVE "@:HISCORES/TAXI") in plat2, `sram_ldir` in the core.
 - Instructions screen (VIC_MEMPTR $F6): `inst_check` (frame_sync) loads TAXI_INST into FBUF, `draw_cell` takes the screen codes from there, backdrop = light grey, colour 0 text = palette entry 14 (black).
 - Lazy file areas (mapp, MAPD $FE): title $90-$97, logo $C6-$CD, ending $17-$1F (the ending is a recorded joystick playback read from $1770; its last page lives in DQ, the dirty queue was reduced to a counter) and demo $09-$0B (DEMO/H M S T copied to FBUF+2 by `demo_load`; the first 16 bytes of the ending / demo are in LD1 / LD0).  `file_map` in plat2 does the mapping.
+
+### Level cheat (testing)
+
+Hold a letter key **A..Y** (level A = 0 ... Y = 24) while a level loads and `cheat_lv` (plat2, called first thing in `load_level`) loads that level instead of the one the engine asked for: hold the letter and press fire through the menus until the game starts. `tools/cheatchk.tcl` (env `CHEAT_ROW`, `CHEAT_BIT` = openMSX key matrix row and mask) logs `curlevel` to check it; `force_level.py` is no longer needed.

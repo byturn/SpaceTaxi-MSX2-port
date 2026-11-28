@@ -1434,10 +1434,51 @@ save_file:                      ; the engine's SAVE: only "@:HISCORES/TAXI" is k
 s_spr:  db "SPRITES/"
 s_mod:  db "TAXI/MOD/"
 
+; cheat_lv: A = level from the engine; returns the level of the held letter key (A..Y = 0..24) if there is one, else A unchanged
+cheat_lv:
+        push bc
+        push de
+        ld e,a
+        ld b,2                  ; keyboard rows 2..5 hold the letters: row 2 bit6/7 = A,B, row 3 bit0..7 = C..J, row 4 = K..R, row 5 = S..Z
+.row:   in a,(0xAA)
+        and 0xF0
+        or b
+        out (0xAA),a
+        in a,(0xA9)
+        cpl
+        ld c,a
+        or a
+        jr nz,.hit
+.nx:    inc b
+        ld a,b
+        cp 6
+        jr nz,.row
+.out:   ld a,e
+        pop de
+        pop bc
+        ret
+.hit:   ld d,0                  ; D = number of the lowest pressed bit
+.bit:   srl c
+        jr c,.got
+        inc d
+        jr .bit
+.got:   ld a,b
+        sub 2                   ; row 2: A = bit 6 (-6), 3: +2, 4: +10, 5: +18
+        add a,a
+        add a,a
+        add a,a                 ; 8 * (row - 2)
+        add a,d
+        sub 6                   ; row 2 bit d -> d - 6, row 3 -> d + 2 ...
+        cp 25
+        jr nc,.nx               ; not a letter A..Y (other keys of the row, Z)
+        ld e,a
+        jr .out
+
 ; load_level: A = level index 0..24: decompress screen codes -> SCR, color dump -> COL, params + hook module block -> LVP
 load_level:
         cp 25
         ret nc
+        call cheat_lv           ; test cheat: a letter key A..Y held while a level loads selects that level
         push af
         xor a
         ld (logo_col),a         ; no title logo any more
