@@ -107,7 +107,7 @@ def build_sprites():
     rd = lambda n: open(os.path.join(OUT, n), 'rb').read()
     BASE = 0x8000
     N0 = 8
-    colors = [bytes(16)]                        # id 0 = all transparent (the state of the colour table after reset)
+    colors = [bytes([1] * 16)]                  # id 0 = hidden plane (see plat2.asm slot_clr); the images start at id 1
 
     def norm(pat, col):
         """the colour of a line without dots is irrelevant: give it the colour of the other lines when those are all the same (shares tables)"""
@@ -135,6 +135,19 @@ def build_sprites():
         ys = [y for y, r in enumerate(mcrows(ptrv)) if r.strip('.')]
         return ys[0], ys[-1]
     ptr, haz, L = {}, {}, []
+    shapes, cptr, chaz = [], {}, {}             # collision shapes: 16 dot wide row masks of the plane patterns (union), cptr {pointer: id}, chaz {(set, index): id}
+
+    def shape(yoff, planes, xpair=False):
+        rows = [0] * 32
+        for pos, pat in planes:
+            if pos >= 2 and xpair: continue
+            b = 16 if pos >= 2 else 0
+            for y in range(16): rows[b + y] |= (pat[y] << 8) | pat[16 + y]
+        n = max([i + 1 for i, r in enumerate(rows) if r] or [0])
+        if n == 0: return 0
+        blob = bytes([n, yoff & 0xFF]) + b''.join(bytes([r >> 8, r & 255]) for r in rows[:n])
+        if blob not in shapes: shapes.append(blob)
+        return shapes.index(blob) + 1
     base = bytearray()                          # resident patterns of the taxi, walkers and star (pattern number N0 + i)
 
     def add_base(pat):
@@ -149,7 +162,9 @@ def build_sprites():
         pls = [f[:48], f[48:]]
         ents = [(k, add_base(pl), cid(norm(pl[:32], pl[32:48]))) for k, pl in enumerate(pls)]
         ptr[p] = 'rec_%02X' % p
-        res_rec(ptr[p], src_rows(p)[1] - art_last(pls), ents)
+        yo = src_rows(p)[1] - art_last(pls)
+        res_rec(ptr[p], yo, ents)
+        cptr[p] = shape(yo, [(k, bytes(pl[:32])) for k, pl in enumerate(pls)])
     wk = rd('walker_sprites.bin')
     for i in range(len(wk) // 96):
         f = wk[i * 96:(i + 1) * 96]
@@ -157,12 +172,15 @@ def build_sprites():
         p = 0xC2 + i
         ents = [(k, add_base(pl), cid(norm(pl[:32], pl[32:48]))) for k, pl in enumerate(pls)]
         ptr[p] = 'rec_%02X' % p
-        res_rec(ptr[p], src_rows(p)[1] - art_last(pls), ents)
+        yo = src_rows(p)[1] - art_last(pls)
+        res_rec(ptr[p], yo, ents)
+        cptr[p] = shape(yo, [(k, bytes(pl[:32])) for k, pl in enumerate(pls)])
     star = bytearray(48)                # $DA: the level intro star (plus, 5x3 dots in a 24x21 hires sprite, rows 8-10) -> 1 plane, yellow
     for r, (lo, hi) in enumerate(((0x00, 0xC0), (0x01, 0xE0), (0x00, 0xC0))):
         star[r], star[16 + r], star[32 + r] = lo, hi, 0x01
     ptr[0xDA] = 'rec_DA'
     res_rec('rec_DA', 10 - 2, [(0, add_base(bytes(star)), cid(norm(star[:32], star[32:48])))])
+    cptr[0xDA] = shape(10 - 2, [(0, bytes(star[:32]))])
     nbase = len(base) // 32
     hz0 = N0 + nbase
     # ---- explosion / thrust frames: dynamic (the pattern is uploaded into the window of the slot when a frame appears)
@@ -185,6 +203,7 @@ def build_sprites():
             kind = 0x8F
         if empty(pl[2]) and empty(pl[3]): pl, kind = pl[:2], 0x03
         dyn_at.append((p, len(pl), 0x80 if kind == 0x8F else 0, len(dyn)))
+        cptr[p] = shape(top, [(k, bytes(q[:32])) for k, q in enumerate(pl)], kind == 0x8F)
         for q in pl: dyn.extend(q)
     # ---- hazards
     names = []
@@ -214,6 +233,7 @@ def build_sprites():
         lab = 'hrec_%s_%d' % (S, int(n[1:]))
         haz.setdefault(S, {})[int(n[1:])] = lab
         res_rec(lab, set_top[S], ents)
+        chaz[(S, int(n[1:]))] = shape(set_top[S], [(pos, bytes(pl[:32])) for pos, pl in planes])
     assert all(hz0 + len(v) <= 62 for v in setpats.values()), {k: len(v) for k, v in setpats.items()}
     # ---- bank 8: base patterns, hazard set patterns, dynamic data
     bank8 = bytearray(base)
@@ -243,7 +263,29 @@ def build_sprites():
         v = xs - (xs >> 2) + 8 if xs >= 0 else 999
         if x9 % 16 == 0: A.append('        db ')
         A[-1] += ('%d' % (v if v < 241 else 255)) + (',' if x9 % 16 != 15 else '')
-    return bytes(bank8), A, ptr, haz
+    # ---- bank 9: the collision shapes (tables first: pointer -> shape, hazard set / index -> shape, x / 6 and x % 6)
+    PT = 0x8000
+    HZT = PT + 512
+    DQ = HZT + 320
+    DR = DQ + 258
+    SH = DR + 258
+    offs, cur = [], SH
+    for b in shapes:
+        offs.append(cur)
+        cur += len(b)
+    ptrcol = [offs[cptr[q] - 1] if cptr.get(q) else 0 for q in range(256)]
+    hazcol = [0] * 160
+    for (S, k), i in chaz.items():
+        if i: hazcol[SPR_SETS.index(S) * 16 + k] = offs[i - 1]
+    bank9 = bytearray()
+    for w in ptrcol + hazcol: bank9 += bytes([w & 255, w >> 8])
+    bank9 += bytes(v // 6 for v in range(258)) + bytes(v % 6 for v in range(258))
+    for b in shapes: bank9 += b
+    assert len(bank9) <= BANK
+    open(os.path.join(SRC, 'collmap.inc'), 'w').write(chr(10).join([
+        '; generated by tools/mkrom.py (build_sprites): tables of bank COLL (collision shapes)',
+        'ptrcol equ 0x%04X' % PT, 'hazcol equ 0x%04X' % HZT, 'DIV6Q equ 0x%04X' % DQ, 'DIV6R equ 0x%04X' % DR]) + chr(10))
+    return bytes(bank8), A, ptr, haz, bytes(bank9)
 
 
 def gen_sprmap(A, ptr, haz):
@@ -373,22 +415,6 @@ def gen_muse():
 
 
 
-def build_collision_bank():
-    """Bank 9: original sprite shapes (24x21 bits) for the software collision: TAXI_SPRI blocks at 8000h (pointer $C0 + n), then the level sprite files."""
-    data = bytearray(load_prg('TAXI_SPRI')[1])
-    data += bytes(45 * 64 - len(data)) if len(data) < 45 * 64 else b''
-    bases = []
-    for L in SPR_SETS:
-        d = load_prg('SPRITES_%s' % L)[1]
-        bases.append(0x8000 + len(data))
-        data += d + bytes((-len(d)) % 64)
-    assert len(data) <= BANK, len(data)
-    lines = ['; generated by tools/mkrom.py: start of the shape data of each level sprite file (bank COLL), order C E F G K M P R W Y', 'hazbase:']
-    lines.append('        dw ' + ','.join('0x%04X' % b for b in bases))
-    open(os.path.join(SRC, 'collmap.inc'), 'w').write(chr(10).join(lines) + chr(10))
-    return bytes(data)
-
-
 # ---------------------------------------------------------------------------------------------- RLE
 def rle(b):
     out = bytearray()
@@ -419,9 +445,10 @@ def main():
     gen_animphase()
     gen_music()
     gen_voice()
-    collbank = build_collision_bank()
     # --- bank 0: core
     for f in ('core_syms.inc',): open(os.path.join(SRC, f), 'w').write('')
+    sprbank, sprasm, sptr, shaz, collbank = build_sprites()
+    gen_sprmap(sprasm, sptr, shaz)
     asm('core.asm', os.path.join(BUILD, 'core.bin'), os.path.join(BUILD, 'core.sym'))
     syms = gen_syms(os.path.join(BUILD, 'core.sym'), 'core_syms.inc',
                     names=None)
@@ -459,8 +486,6 @@ def main():
     open(os.path.join(SRC, 'bank_hooks.asm'), 'w').write('\n'.join(hk) + '\n')
     asm('bank_hooks.asm', os.path.join(BUILD, 'hooks.bin'), os.path.join(BUILD, 'hooks.sym'))
     # --- sprites (needed by plat2: pointer tables)
-    sprbank, sprasm, sptr, shaz = build_sprites()
-    gen_sprmap(sprasm, sptr, shaz)
     gen_muse()
     # --- bank 3: plat2
     asm('plat2.asm', os.path.join(BUILD, 'plat2.bin'), os.path.join(BUILD, 'plat2.sym'))

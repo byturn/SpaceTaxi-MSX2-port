@@ -1866,12 +1866,13 @@ T_FL            equ tmp0 + 3
 T_REC           equ tmp0 + 4
 T_DYN           equ tmp0 + 6
 T_J             equ tmp0 + 7
+T_K             equ tmp0 + 8
 T_DAT           equ tmp0 + 10
 vram_tmp        equ tmp0 + 14
         ASSERT (VIC & 0xFF) == 0
         ASSERT (SATTR & 0xFF) == 0
 
-SLOTBASE:       db 0,4,6,10,12,14,16,18         ; first hardware plane of each slot
+SLOTBASE:       db 0,4,6,10,12,14,16,18
 SLOTCAP:        db 4,2,4,2,2,2,2,2              ; planes of each slot
 DYNWIN:         db 0,0xFF,4,0xFF,0xFF,0xFF,0xFF,0xFF   ; pattern number of the explosion window of the slot (0FFh = none)
 
@@ -1899,13 +1900,13 @@ sprite_init:
         xor a
         ld (spr_set),a
         ld (muse_drawn),a
-        ld a,1                  ; colour tables: transparent (colour id 0 of every plane)
+        ld a,1                  ; colour tables: colour 1 (colour id 0 = a hidden plane: with an all transparent table the VDP skips the planes after it)
         ld b,14
         call vdp_reg
         ld hl,SPR_COL
         call vdp_waddr
         ld bc,0x0200
-        xor a
+        ld a,1
 .cz:    out (VDP_D),a
         dec c
         jr nz,.cz
@@ -1964,18 +1965,24 @@ sat_ptr:
         ret
 
 ; put_xy: A = pos (0, 1 = first pair, 2, 3 = second pair), B / C = y / x of the first pair: y, x -> (DE), DE += 2
-put_xy:
+put_xy:                         ; (a y of 216 would end the sprite list for the VDP: it is moved one line)
         cp 2
         jr nc,.s
         ld a,b
-        ld (de),a
+        cp 216
+        jr nz,.y1
+        inc a
+.y1:    ld (de),a
         inc de
         ld a,c
         ld (de),a
         inc de
         ret
 .s:     ld a,(T_Y2)
-        ld (de),a
+        cp 216
+        jr nz,.y2
+        inc a
+.y2:    ld (de),a
         inc de
         ld a,(T_X2)
         ld (de),a
@@ -2122,7 +2129,7 @@ update_sprites:
         inc d
 .x0:    ld a,(de)
         cp 0xFF
-        jp z,.next              ; off screen
+        jp z,.off               ; off screen
         ld c,a                  ; C = attribute x
         ld a,b
         sub 51                  ; attribute y = C64 screen y - 1 = Y - 50 - 1
@@ -2166,6 +2173,7 @@ update_sprites:
         jr c,.cl
         ld a,e
 .cl:    ld (T_N),a
+        ld (T_K),a              ; planes shown (the rest of the slot's planes is blanked)
         ld a,(T_FL)
         bit 6,a
         jr nz,.dyn
@@ -2187,7 +2195,7 @@ update_sprites:
         dec a
         ld (T_N),a
         jr nz,.rl
-        jp .next
+        jr .blank
 .dyn:   ld a,(spr_slot)         ; explosion frame: pattern / colours are uploaded into the window of the slot when the frame changes
         ld e,a
         ld d,0
@@ -2197,7 +2205,7 @@ update_sprites:
         ld a,(hl)
         pop hl
         cp 0xFF
-        jp z,.next
+        jp z,.off
         ld (T_DYN),a
         ld e,(hl)               ; data address in bank SPR
         inc hl
@@ -2256,10 +2264,15 @@ update_sprites:
         dec a
         ld (T_N),a
         jr nz,.dl
+.blank: ld a,(T_K)
+        ld b,a
+        call slot_clr
         jp .next
 .muse:  ld a,1
         ld (muse_want),a
-.off:   ld a,(spr_slot)         ; slot not shown: forget its record
+.off:   ld b,0                  ; slot not shown: blank its planes, forget its record
+        call slot_clr
+        ld a,(spr_slot)
         add a,a
         ld e,a
         ld d,0
@@ -2284,6 +2297,54 @@ update_sprites:
         ld b,128
         ld c,VDP_D
         otir
+        ret
+
+; slot_clr: B = first plane (offset in the slot) that is not shown: the colour tables of the planes of the slot from there on get the colour id 0 (all lines colour 1, the
+; plane is off screen).  A stale colour with the CC bit would disturb the planes shown after it, a transparent table makes the VDP skip them (observed: sprites were missing).
+slot_clr:
+        ld a,(spr_slot)
+        ld e,a
+        ld d,0
+        ld hl,SLOTCAP
+        add hl,de
+        ld c,(hl)
+        ld hl,SLOTBASE
+        add hl,de
+        ld a,(hl)
+        add a,b
+        ld d,a                  ; D = plane
+        ld a,c
+        sub b
+        ret z
+        ret c
+        ld b,a
+.l:     push bc
+        push de
+        ld e,d
+        ld d,0
+        ld hl,PCOL
+        add hl,de
+        ld a,(hl)
+        or a
+        jr z,.n
+        ld (hl),0
+        ld l,e
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld bc,SPR_COL
+        add hl,bc
+        call vdp_waddr
+        ld b,16
+        ld a,1
+.z:     out (VDP_D),a
+        djnz .z
+.n:     pop de
+        pop bc
+        inc d
+        djnz .l
         ret
 
 ; dyn_upload: pattern (32) and colours (16) of the planes of the dynamic record (data at T_DAT in bank SPR, T_N planes) into the window of the slot

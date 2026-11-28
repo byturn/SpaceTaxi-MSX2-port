@@ -1,6 +1,6 @@
 ; ------------------------------------------------------------------------------------------------ software collision (resident, page 1)
-; C64 $D01E (sprite-sprite) and $D01F (sprite-background) are computed from the ORIGINAL sprite shapes (24x21 bits, multicolor pairs counted as 2 dots) and the
-; character RAM (8x8 C64 glyph rows, bit = foreground), in C64 coordinates, so the gameplay (landing, crashes, boarding) matches the original.
+; C64 $D01E (sprite-sprite) and $D01F (sprite-background) are computed from the shapes of the sprites as they are SHOWN (the 16 x 16 hardware sprite patterns) and the
+; 6 x 8 glyphs of the cells (CH6), in dots of the 240 dot screen.
 ; The shape data lives in bank COLL (mkrom.py): TAXI_SPRI blocks at 8000h (pointer $C0.. -> +64 each) and the level sprite files (hazbase).
 ; The whole computation runs from page 1 with bank COLL switched into page 2 for its duration (page 2 is restored at the end).
 hw_rd_collide_ss:               ; the registers and flags of the translated code are preserved (A = result)
@@ -55,7 +55,23 @@ cc_end:
         ld (coll_valid),a
         ret
 
-; ---- cv_gather: fill CVT from the VIC shadow
+; ---- the shapes are the 16 dot wide row masks of the hardware sprite patterns (tools/mkrom.py build_sprites, bank COLL): [rows][yoff][2 bytes per row, MSB = left dot]
+; positions are in dots of the 240 dot screen: x relative to the cell grid, y = screen line (the sprite's top line = Y - 50 + yoff); a background cell is 6 x 8 dots (CH6)
+cv_col0         equ tmp0                ; first cell column under the sprite (signed byte)
+cv_yoff         equ tmp0 + 1
+cv_pi           equ tmp0 + 2            ; cv_ss: row pointers of the two shapes, their row counts
+cv_pj           equ tmp0 + 4
+cv_ni           equ tmp0 + 6
+cv_nj           equ tmp0 + 7
+cv_line         equ cv_dx               ; word: screen line of the shape row being tested
+cv_rowp         equ cv_dy               ; word: its row mask
+cv_cellp        equ cv_cell             ; word: address of the first cell of the band in SCR
+cv_gr           equ cv_yy               ; glyph row of the line
+cv_nrows        equ cv_r
+cv_flags        equ cv_k                ; cells of the band (bit k = column col0 + k) that can be hit
+cv_off          equ cv_j                ; dot offset inside the first cell
+
+; ---- cv_gather: fill CVT from the VIC shadow ([0] active, [1,2] x dots, [3,4] top line, [5,6] shape)
 cv_gather:
         ld ix,CVT
         ld b,0
@@ -67,56 +83,48 @@ cv_gather:
         dec c
         jr nz,.sh
         jp nc,.next
-        ld hl,SCR + 0x3F8       ; sprite pointer -> shape address
+        ld hl,SCR + 0x3F8       ; sprite pointer -> shape
         ld e,b
         ld d,0
         add hl,de
         ld a,(hl)
-        cp 0xC0
-        jr c,.low
-        cp 0xED
-        jp nc,.next
-        sub 0xC0
-        ld l,a
-        ld h,0
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        ld de,0x8000
-        add hl,de
-        jr .have
-.low:   cp 0x80
-        jp c,.next
+        cp 0x80
+        jr c,.nrm
         cp 0x90
-        jp nc,.next
-        sub 0x80
+        jr nc,.nrm
+        sub 0x80                ; hazard pointer: frame index in the level's set
         ld c,a
         ld a,(spr_set)
         or a
         jp z,.next
         dec a
         add a,a
-        ld e,a
-        ld d,0
-        ld hl,hazbase
-        add hl,de
-        ld e,(hl)
-        inc hl
-        ld d,(hl)
-        ld l,c
+        add a,a
+        add a,a
+        add a,a
+        add a,c
+        ld l,a
         ld h,0
         add hl,hl
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        add hl,hl
+        ld de,hazcol
         add hl,de
-.have:  ld (ix+5),l
-        ld (ix+6),h
+        jr .have
+.nrm:   ld l,a
+        ld h,0
+        add hl,hl
+        ld de,ptrcol
+        add hl,de
+.have:  ld e,(hl)
+        inc hl
+        ld d,(hl)
+        ld a,d
+        or e
+        jp z,.next
+        ld (ix+5),e
+        ld (ix+6),d
+        inc de
+        ld a,(de)
+        ld (cv_yoff),a
         ld a,b                  ; X (9 bits) and Y
         add a,a
         ld e,a
@@ -136,24 +144,35 @@ cv_gather:
         jr nc,.nm
         inc d
 .nm:    ld hl,-24
-        add hl,de
-        ld (ix+1),l
+        add hl,de               ; HL = X - 24
+        ld d,h
+        ld e,l
+        sra d
+        rr e
+        sra d
+        rr e
+        or a
+        sbc hl,de               ; * 3/4: the x of the 240 dot screen
+        bit 7,h
+        jr nz,.xo
+        ld a,h
+        or a
+        jp nz,.next
+        ld a,l
+        cp 240
+        jp nc,.next             ; off screen
+.xo:    ld (ix+1),l
         ld (ix+2),h
         ld l,c
         ld h,0
         ld de,-50
         add hl,de
+        ld a,(cv_yoff)
+        ld e,a
+        ld d,0
+        add hl,de
         ld (ix+3),l
         ld (ix+4),h
-        ld a,(VIC + 0x1C)       ; multicolor?
-        ld c,b
-        inc c
-.mc:    rrca
-        dec c
-        jr nz,.mc
-        ld a,0
-        rla
-        ld (ix+7),a
         ld (ix+0),1
 .next:  ld de,8
         add ix,de
@@ -163,44 +182,11 @@ cv_gather:
         jp nz,.s
         ret
 
-; ---- cv_getrow: IX = sprite entry, A = row (0..20) -> rowA (3 bytes, hires dots; multicolor pairs expanded to 2 dots)
-cv_getrow:
-        ld hl,rowA
-cv_getrow_to:                   ; HL = destination
-        push hl
-        ld e,a
-        add a,a
-        add a,e                 ; 3 * row
-        ld e,a
-        ld d,0
-        ld l,(ix+5)
-        ld h,(ix+6)
-        add hl,de
-        pop de                  ; DE = destination
-        ld b,3
-.b:     ld a,(hl)
-        inc hl
-        bit 0,(ix+7)
-        jr z,.hi
-        ld c,a                  ; multicolor: a pair is set when either bit is set
-        srl a
-        or c
-        and 0x55
-        ld c,a
-        add a,a
-        or c
-.hi:    ld (de),a
-        inc de
-        djnz .b
-        xor a
-        ld (de),a
-        ret
-
 ; ---- cv_bg: sprite-background collision bits -> coll_sb
 cv_bg:
         xor a
         ld (coll_sb),a
-        ld hl,CHR + 0x20 * 8    ; is the space glyph really blank? then cells showing it can be skipped without looking at the sprite rows
+        ld hl,CH6 + 0x20 * 8    ; is the space glyph really blank? then the cells showing it are skipped
         ld b,8
         xor a
 .bl:    or (hl)
@@ -212,136 +198,14 @@ cv_bg:
         ld (cv_i),a             ; current slot bit
 .s:     ld a,(ix+0)
         or a
-        jp z,.next
+        jr z,.next
         ld a,(cv_i)             ; only the sprites whose bit is wanted (cv_sbm)
         ld hl,cv_sbm
         and (hl)
-        jp z,.next
-.full:  xor a
-        ld (cv_r),a
-        dec a
-        ld (cv_band),a
-.r:     ld l,(ix+3)             ; screen line of the sprite row
-        ld h,(ix+4)
-        ld a,(cv_r)
-        ld e,a
-        ld d,0
-        add hl,de
-        bit 7,h
-        jp nz,.nr
-        ld a,h
-        or a
-        jp nz,.nr
-        ld a,l
-        cp 200
-        jp nc,.nr
-        ld (cv_yy),a
-        rrca                    ; cell row of this line: skip the whole row when every cell under the sprite is blank
-        rrca
-        rrca
-        and 0x1F
-        ld b,a
-        ld a,(cv_band)
-        cp b
-        jr z,.sb
-        ld a,b
-        ld (cv_band),a
-        call cv_bandchk
-        ld (cv_bnb),a
-.sb:    ld a,(cv_bnb)
-        or a
-        jp z,.nr
-        ld a,(cv_r)
-        call cv_getrow
-        ld hl,rowA              ; empty row?
-        ld a,(hl)
-        inc hl
-        or (hl)
-        inc hl
-        or (hl)
-        jp z,.nr
-        ld a,(ix+1)             ; shift the 32-bit window right by x0 & 7
-        and 7
-        jr z,.ns
-        ld b,a
-.sr:    ld hl,rowA
-        srl (hl)
-        inc hl
-        rr (hl)
-        inc hl
-        rr (hl)
-        inc hl
-        rr (hl)
-        djnz .sr
-.ns:    ld a,(cv_yy)            ; cell row offset = (line / 8) * 40
-        rrca
-        rrca
-        rrca
-        and 0x1F
-        ld l,a
-        ld h,0
-        ld d,h
-        ld e,l
-        add hl,hl
-        add hl,hl
-        add hl,de               ; * 5
-        add hl,hl
-        add hl,hl
-        add hl,hl               ; * 40
-        ld (cv_cell),hl
-        ld l,(ix+1)             ; first cell column = x0 >> 3 (arithmetic)
-        ld h,(ix+2)
-        sra h
-        rr l
-        sra h
-        rr l
-        sra h
-        rr l
-        ld a,4
-        ld (cv_k),a
-        ld iy,rowA
-.k:     bit 7,h                 ; column < 0
-        jr nz,.kn
-        ld a,h
-        or a
-        jr nz,.kn
-        ld a,l
-        cp 40
-        jr nc,.kn
-        push hl
-        ld de,(cv_cell)
-        add hl,de
-        ld de,SCR
-        add hl,de
-        ld l,(hl)               ; character
-        ld h,0
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        ld de,CHR
-        add hl,de
-        ld a,(cv_yy)
-        and 7
-        ld e,a
-        ld d,0
-        add hl,de
-        ld a,(hl)               ; glyph row
-        and (iy+0)
-        pop hl
-        jr nz,.hit
-.kn:    inc hl
-        inc iy
-        ld a,(cv_k)
-        dec a
-        ld (cv_k),a
-        jr nz,.k
-.nr:    ld a,(cv_r)
-        inc a
-        ld (cv_r),a
-        cp 21
-        jp nz,.r
-        jr .next
-.hit:   ld a,(cv_i)
+        jr z,.next
+        call cv_one
+        jr z,.next
+        ld a,(cv_i)
         ld hl,coll_sb
         or (hl)
         ld (hl),a
@@ -353,13 +217,153 @@ cv_bg:
         jp nz,.s
         ret
 
-; cv_bandchk: IX = sprite, cv_band = cell row -> A = 1 when one of the 4 cells under the sprite may collide, 0 when all are blank spaces
-cv_bandchk:
-        ld a,(cv_blk)
+; cv_one: IX = sprite -> NZ when one of its dots touches a dot of a background glyph
+cv_one:
+        ld l,(ix+5)
+        ld h,(ix+6)
+        ld a,(hl)
+        ld (cv_nrows),a
+        inc hl
+        inc hl
+        ld (cv_rowp),hl
+        ld l,(ix+3)
+        ld h,(ix+4)
+        ld (cv_line),hl
+        ld l,(ix+1)             ; x (-18..239): first cell column and dot offset from the tables
+        ld h,(ix+2)
+        ld de,18 + DIV6Q
+        add hl,de
+        ld a,(hl)
+        sub 3
+        ld (cv_col0),a
+        ld de,DIV6R - DIV6Q
+        add hl,de
+        ld a,(hl)
+        ld (cv_off),a
+        ld a,0xFF
+        ld (cv_band),a
+.r:     ld hl,(cv_line)
+        bit 7,h
+        jp nz,.nr
+        ld a,h
         or a
-        jr nz,.yes
+        jp nz,.no
+        ld a,l
+        cp 200
+        jp nc,.no
+        and 7
+        ld (cv_gr),a
+        ld a,l
+        rrca
+        rrca
+        rrca
+        and 0x1F
+        ld b,a                  ; cell row
         ld a,(cv_band)
+        cp b
+        jr z,.sb
+        ld a,b
+        ld (cv_band),a
+        call cv_bandflags
+.sb:    ld a,(cv_flags)
+        or a
+        jp z,.nr
+        ld hl,(cv_rowp)         ; row mask -> 24 dot window (W2 W1 W0) shifted by the offset in the cell
+        ld b,(hl)
+        inc hl
+        ld c,(hl)
+        ld d,0
+        ld a,(cv_off)
+        or a
+        jr z,.ns
+        ld e,a
+.sr:    srl b
+        rr c
+        rr d
+        dec e
+        jr nz,.sr
+.ns:    ld a,b                  ; the 6 dots of the cells (bits 7-2)
+        and 0xFC
+        ld (rowA),a
+        ld a,b
+        rrca
+        rrca
+        and 0xC0
+        ld e,a
+        ld a,c
+        srl a
+        srl a
+        and 0x3C
+        or e
+        ld (rowA + 1),a
+        ld a,c
+        rlca
+        rlca
+        rlca
+        rlca
+        and 0xF0
+        ld e,a
+        ld a,d
+        rrca
+        rrca
+        rrca
+        rrca
+        and 0x0C
+        or e
+        ld (rowA + 2),a
+        ld a,d
+        add a,a
+        add a,a
+        ld (rowA + 3),a
+        ld a,(cv_flags)
+        ld e,a
+        ld hl,(cv_cellp)
+        ld iy,rowA
+        ld d,4
+.k:     srl e
+        jr nc,.kn
+        ld a,(hl)               ; the glyph row of the cell
+        push hl
+        push de
         ld l,a
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld de,CH6
+        add hl,de
+        ld a,(cv_gr)
+        ld e,a
+        ld d,0
+        add hl,de
+        ld a,(hl)
+        and (iy+0)
+        pop de
+        pop hl
+        jr nz,.hit
+.kn:    inc hl
+        inc iy
+        dec d
+        jr nz,.k
+.nr:    ld hl,(cv_rowp)
+        inc hl
+        inc hl
+        ld (cv_rowp),hl
+        ld hl,(cv_line)
+        inc hl
+        ld (cv_line),hl
+        ld hl,cv_nrows
+        dec (hl)
+        jp nz,.r
+.no:    xor a
+        ret
+.hit:   ld a,1
+        or a
+        ret
+
+; cv_bandflags: B = cell row -> cv_cellp = address of the cell under the left end of the sprite, cv_flags = the 4 cells that can be hit (inside the screen, not blank)
+cv_bandflags:
+        ld l,b
         ld h,0
         ld d,h
         ld e,l
@@ -371,42 +375,43 @@ cv_bandchk:
         add hl,hl               ; * 40
         ld de,SCR
         add hl,de
-        ex de,hl                ; DE = first cell of the row
-        ld l,(ix+1)
-        ld h,(ix+2)
-        sra h
-        rr l
-        sra h
-        rr l
-        sra h
-        rr l                    ; HL = first cell column (signed)
+        ld a,(cv_col0)
+        ld e,a
+        ld d,0
+        bit 7,e
+        jr z,.p
+        dec d
+.p:     add hl,de
+        ld (cv_cellp),hl
+        ld a,(cv_col0)
+        ld c,a
         ld b,4
-.c:     bit 7,h
-        jr nz,.nx
-        ld a,h
-        or a
-        jr nz,.nx
-        ld a,l
+        ld d,0
+        ld e,1
+.c:     ld a,c
         cp 40
-        jr nc,.nx
-        push hl
-        add hl,de
-        ld a,(hl)
-        pop hl
-        cp 0x20
+        jr nc,.nx               ; column outside the screen (negative columns are >= 128)
+        ld a,(cv_blk)
+        or a
         jr nz,.yes
+        ld a,(hl)
+        cp 0x20
+        jr z,.nx
+.yes:   ld a,d
+        or e
+        ld d,a
 .nx:    inc hl
+        inc c
+        sla e
         djnz .c
-        xor a
-        ret
-.yes:   ld a,1
+        ld a,d
+        ld (cv_flags),a
         ret
 
 ; ---- cv_ss: sprite-sprite collision bits -> coll_ss
 cv_ss:
         xor a
         ld (coll_ss),a
-        xor a
         ld (cv_i),a             ; slot i
 .i:     ld a,(cv_i)
         add a,a
@@ -435,115 +440,137 @@ cv_ss:
         ld a,(iy+0)
         or a
         jp z,.nj
-        ; dx = x0j - x0i, dy = yj - yi (16 bit)
-        ld l,(iy+1)
+        ld l,(iy+1)             ; dx = xj - xi: |dx| < 16
         ld h,(iy+2)
         ld e,(ix+1)
         ld d,(ix+2)
         or a
         sbc hl,de
-        ld (cv_dx),hl
-        ld l,(iy+3)
+        ld a,h
+        or a
+        jr z,.dp
+        inc a
+        jp nz,.nj
+        ld a,l
+        cp 0xF1
+        jp c,.nj
+        jr .dxk
+.dp:    ld a,l
+        cp 16
+        jp nc,.nj
+.dxk:   ld (cv_dx),a
+        ld l,(iy+3)             ; dy = yj - yi: -32 .. 31
         ld h,(iy+4)
         ld e,(ix+3)
         ld d,(ix+4)
         or a
         sbc hl,de
-        ld (cv_dy),hl
-        ; bounding boxes: -24 < dx < 24, -21 < dy < 21
-        ld hl,(cv_dx)
         ld a,h
         or a
-        jr z,.dxp
+        jr z,.yp
         inc a
         jp nz,.nj
         ld a,l
-        cp 0xE9
+        cp 0xE0
         jp c,.nj
-        jr .dxok
-.dxp:   ld a,l
-        cp 24
+        jr .yk
+.yp:    ld a,l
+        cp 32
         jp nc,.nj
-.dxok:  ld hl,(cv_dy)
-        ld a,h
-        or a
-        jr z,.dyp
-        inc a
-        jp nz,.nj
-        ld a,l
-        cp 0xEC
+.yk:    ld (cv_dy),a
+        ld l,(ix+5)             ; the shapes
+        ld h,(ix+6)
+        ld a,(hl)
+        ld (cv_ni),a
+        inc hl
+        inc hl
+        ld (cv_pi),hl
+        ld l,(iy+5)
+        ld h,(iy+6)
+        ld a,(hl)
+        ld (cv_nj),a
+        inc hl
+        inc hl
+        ld (cv_pj),hl
+        ld a,(cv_dy)            ; the rows of both shapes that are on the same lines: count in B
+        bit 7,a
+        jr nz,.neg
+        ld c,a
+        ld a,(cv_ni)
+        sub c
+        jp z,.nj
         jp c,.nj
-        jr .dyok
-.dyp:   ld a,l
-        cp 21
-        jp nc,.nj
-.dyok:  xor a
-        ld (cv_r),a             ; row of sprite i
-.row:   ld hl,(cv_dy)           ; row of sprite j = r - dy
-        ld a,(cv_r)
+        ld b,a
+        ld a,(cv_nj)
+        cp b
+        jr nc,.c1
+        ld b,a
+.c1:    ld a,c                  ; shape i starts at its row dy
+        add a,a
         ld e,a
         ld d,0
-        ex de,hl
-        or a
-        sbc hl,de               ; HL = r - dy
-        bit 7,h
-        jp nz,.nrow
-        ld a,h
-        or a
-        jp nz,.nrow
-        ld a,l
-        cp 21
-        jp nc,.nrow
-        push af                 ; row of j
-        ld a,(cv_r)
-        call cv_getrow          ; rowA <- sprite i (IX)
-        pop af
-        push ix
-        push iy
-        pop ix                  ; IX = sprite j
-        ld hl,rowB
-        call cv_getrow_to
-        pop ix
-        ld hl,(cv_dx)           ; align: dx >= 0 -> shift row j right by dx, else row i right by -dx
-        bit 7,h
-        jr z,.pos
-        ld a,l
-        neg
+        ld hl,(cv_pi)
+        add hl,de
+        ld (cv_pi),hl
+        jr .go
+.neg:   neg
+        ld c,a                  ; shape j starts at its row -dy
+        ld a,(cv_nj)
+        sub c
+        jp z,.nj
+        jp c,.nj
         ld b,a
-        ld hl,rowA
-        jr .shift
-.pos:   ld b,l
-        ld hl,rowB
-.shift: ld a,b
+        ld a,(cv_ni)
+        cp b
+        jr nc,.c2
+        ld b,a
+.c2:    ld a,c
+        add a,a
+        ld e,a
+        ld d,0
+        ld hl,(cv_pj)
+        add hl,de
+        ld (cv_pj),hl
+.go:    ld hl,(cv_pi)
+        ld d,(hl)
+        inc hl
+        ld e,(hl)
+        inc hl
+        ld (cv_pi),hl           ; DE = row of i
+        ld hl,(cv_pj)
+        ld a,(hl)
+        inc hl
+        ld c,(hl)
+        inc hl
+        ld (cv_pj),hl
+        ld h,a
+        ld l,c                  ; HL = row of j
+        ld a,(cv_dx)            ; align: dx >= 0 -> shift row j right by dx, else row i right by -dx
+        bit 7,a
+        jr nz,.sa
         or a
         jr z,.cmp
-        ld d,h
-        ld e,l
-.sl:    ld h,d
-        ld l,e
-        srl (hl)
-        inc hl
-        rr (hl)
-        inc hl
-        rr (hl)
-        djnz .sl
-.cmp:   ld a,(rowA)
-        ld hl,rowB
-        and (hl)
+        push bc
+        ld b,a
+.sj:    srl h
+        rr l
+        djnz .sj
+        pop bc
+        jr .cmp
+.sa:    neg
+        push bc
+        ld b,a
+.si:    srl d
+        rr e
+        djnz .si
+        pop bc
+.cmp:   ld a,h
+        and d
         jr nz,.hit
-        ld a,(rowA + 1)
-        ld hl,rowB + 1
-        and (hl)
+        ld a,l
+        and e
         jr nz,.hit
-        ld a,(rowA + 2)
-        ld hl,rowB + 2
-        and (hl)
-        jr nz,.hit
-.nrow:  ld a,(cv_r)
-        inc a
-        ld (cv_r),a
-        cp 21
-        jp nz,.row
+        djnz .go
 .nj:    ld a,(cv_j)
         inc a
         ld (cv_j),a
