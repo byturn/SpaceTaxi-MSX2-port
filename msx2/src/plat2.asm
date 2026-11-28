@@ -155,7 +155,21 @@ draw_cell:                      ; (char, colour) -> 6x8 image: kept in the atlas
         ld c,(hl)
         inc hl
         ld b,(hl)
-        ld (dc_addr),bc
+        ld a,(title_on)         ; the title screen is stretched downwards: cell rows >= 17 are 4 lines lower, rows >= 18 8 lines lower
+        or a
+        jr z,.nsh
+        ld hl,-720
+        add hl,de
+        ld hl,0x0400            ; 8 lines of 128 bytes
+        jr c,.sh
+        ld hl,-680
+        add hl,de
+        jr nc,.nsh
+        ld hl,0x0200
+.sh:    add hl,bc
+        ld b,h
+        ld c,l
+.nsh:   ld (dc_addr),bc
         ld hl,COL
         add hl,de
         ld a,(hl)
@@ -617,6 +631,7 @@ flush_dirty:                    ; draw the cells flagged in DIRTYMAP (the queue 
         out (VDP_C),a
         ld a,0x8F
         out (VDP_C),a
+        call title_update
         ld hl,(dirty_cnt)
         ld de,500
         or a
@@ -678,9 +693,10 @@ flush_dirty:                    ; draw the cells flagged in DIRTYMAP (the queue 
         jr .done
 .stop:  ld a,1                  ; budget used up: the rest follows at the next frame sync
         ld (fd_pend),a
-.done:  in a,(VDP_C)
+.done:  call title_gaps
+.dw:    in a,(VDP_C)
         rrca
-        jr c,.done
+        jr c,.dw
         xor a                   ; back to status register 0 (the ISR reads it)
         out (VDP_C),a
         ld a,0x8F
@@ -692,6 +708,84 @@ flush_dirty:                    ; draw the cells flagged in DIRTYMAP (the queue 
         ld (dq_n),a
         ld (dq_full),a
         ret
+
+; ---- the stretched title screen (credit line "MSX2 Conversion ..." in row 17 gets a gap above and below: rows >= 17 are 4 lines lower, rows >= 18 8 lines lower)
+; title_update: title_on = the screen shows the title (the credit line in row 17); on a change the display is cleared and every cell is redrawn
+title_update:
+        ld hl,SCR + 17 * 40 + 6
+        ld a,(hl)
+        cp 0x4D                 ; 'M'
+        jr nz,.no
+        inc hl
+        ld a,(hl)
+        cp 0x53                 ; 'S'
+        jr nz,.no
+        inc hl
+        ld a,(hl)
+        cp 0x58                 ; 'X'
+        jr nz,.no
+        ld a,1
+        jr .set
+.no:    xor a
+.set:   ld hl,title_on
+        cp (hl)
+        ret z
+        ld (hl),a
+        ld hl,DIRTYMAP
+        ld de,DIRTYMAP + 1
+        ld bc,124
+        ld (hl),0xFF
+        ldir
+        ld hl,1000
+        ld (dirty_cnt),hl
+        ld a,1
+        ld (dq_full),a
+        ld hl,fillblk           ; clear the whole display page
+        jr vdp_cmd15
+; title_gaps: the vertical frame lines at the left and right edge are continued over the two gaps (4 lines copied from the cell above)
+title_gaps:
+        ld a,(title_on)
+        or a
+        ret z
+        ld de,gapblk
+        ld b,4
+.g:     push bc
+        ex de,hl
+        ld de,SBUF
+        ld bc,15
+        ldir
+        push hl
+        ld hl,SBUF + 2        ; DY = SY + 4
+        ld a,(hl)
+        add a,4
+        ld (SBUF + 6),a
+        ld hl,SBUF
+        call vdp_cmd15
+        pop de
+        pop bc
+        djnz .g
+        ret
+vdp_cmd15:                      ; send the 15 byte command block at HL to R#32..R#46 once the VDP is idle
+.w:     in a,(VDP_C)
+        rrca
+        jr c,.w
+        ld a,32
+        out (VDP_C),a
+        ld a,0x91
+        out (VDP_C),a
+        ld bc,0x0F00 + 0x9B
+        otir
+        ret
+fillblk: dw 0,0,0,0,256,212
+        db 0,0,0x80             ; LMMV, colour 0
+gapblk: dw 8,132,8,0,6,4        ; SX SY DX DY NX NY: left edge, below row 16
+        db 0,0,0xD0
+        dw 242,132,242,0,6,4
+        db 0,0,0xD0
+        dw 8,144,8,0,6,4
+        db 0,0,0xD0
+        dw 242,144,242,0,6,4
+        db 0,0,0xD0
 
 ; ------------------------------------------------------------------------------------------------ charset
 ; chr_init: CHR <- charset file from the data bank (C64 8x8 rows), CH6 <- the 6x8 resampled glyphs
@@ -2384,7 +2478,11 @@ draw_muse:
         ld b,14
         call vdp_reg
         ld hl,0x182C
-        ld (vram_tmp),hl
+        ld a,(title_on)         ; the stretched title: the logo sits 8 lines lower
+        or a
+        jr z,.ns
+        ld hl,0x1C2C
+.ns:    ld (vram_tmp),hl
         ld hl,museimg
         ld b,21
 .r:     push bc
