@@ -2389,7 +2389,19 @@ slot_col:
         ld a,(hl)
         and 15
         ld e,a
-        ld hl,c64msx
+        ld a,(bg_c64)           ; a background colour ($D021): black and the background colour change places (see bg_check): a black sprite (colour 0 is transparent!)
+        or a                    ; takes the entry that holds black now, a sprite in the background colour becomes transparent
+        jr z,.ok
+        cp e
+        jr z,.z
+        ld a,e
+        or a
+        jr nz,.ok
+        ld a,(bg_c64)
+        ld e,a
+        jr .ok
+.z:     ld e,0
+.ok:    ld hl,c64msx
         add hl,de
         ld a,(hl)
         or 0xC0
