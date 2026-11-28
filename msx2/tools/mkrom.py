@@ -394,7 +394,7 @@ def main():
     asm('snd.asm', os.path.join(BUILD, 'snd.bin'), os.path.join(BUILD, 'snd.sym'))
     # --- bank 4: resources
     files = []
-    for name in ('TAXI_CHAR', 'TAXI_TITLE', 'SPACE_TAXI', 'TAXI_INST', 'TAXI_END'):
+    for name in ('TAXI_CHAR', 'TAXI_TITLE', 'SPACE_TAXI', 'TAXI_INST', 'TAXI_END', 'DEMO_H', 'DEMO_M', 'DEMO_S', 'DEMO_T'):
         a, d = load_prg(name)
         files.append(d)
     d4 = bytearray()

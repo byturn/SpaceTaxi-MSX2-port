@@ -401,31 +401,17 @@ mapp:
         pop bc
         pop af
         ret
-.file:                          ; lazily loaded file page (title $90-$97 -> id 1, logo $C6-$CD -> id 2)
-        ld a,h
-        cp 0xA0
-        ld a,1
-        jr c,.f1
-        ld a,2
-.f1:    push bc
+.file:                          ; lazily loaded file pages (title $90-$97, logo $C6-$CD, ending $17-$1F, demo $09-$0B)
+        push bc
         push de
         push hl
-        ld hl,fbuf_id
-        cp (hl)
-        jr z,.have
-        ld (hl),a
-        ld hl,P2_FILE_LOAD      ; A = file id: copy the file from its data bank into FBUF
+        ld a,h
+        ld hl,P2_FILE_LOAD      ; A = high byte -> A = high byte in FBUF / DQ (the file is loaded on demand)
         call p2_call
-.have:  pop hl
+        pop hl
         pop de
         pop bc
-        ld a,h
-        cp 0xA0
-        jr c,.t
-        sub 0xC6 - FBUF_H       ; logo page -> FBUF page
-        jr .set
-.t:     sub 0x90 - FBUF_H
-.set:   ld h,a
+        ld h,a
         pop af
         ret
 
@@ -605,16 +591,8 @@ dirty_hl:
         ld a,(dq_n)
         cp DQ_SIZE
         jr nc,.full
-        ld l,a
-        inc a
+        inc a                   ; the queue itself is gone (DQ holds file data): only the count is kept
         ld (dq_n),a
-        ld h,0
-        add hl,hl
-        ld bc,DQ
-        add hl,bc
-        ld (hl),e
-        inc hl
-        ld (hl),d
         jr .pop2
 .full:  ld a,1
         ld (dq_full),a

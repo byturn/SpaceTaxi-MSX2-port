@@ -10,7 +10,7 @@
         jp chr_init                     ; +6
         jp load_file                    ; +9
         jp chr_update                   ; +12
-        jp file_load                    ; +15
+        jp file_map                     ; +15
         jp save_file                    ; +18
 
 DATA_DIR        equ 0x8000              ; in bank DATA0: file directory, 4 bytes per file: address (8000h-based), length
@@ -19,6 +19,7 @@ DIR_TITLE       equ 1
 DIR_LOGO        equ 2
 DIR_INST        equ 3
 DIR_END         equ 4
+DIR_DEMO        equ 5
 LEVEL_DIR       equ 0x8000              ; in bank LEVELS: 3 bytes per level: bank, address
 
 ; ------------------------------------------------------------------------------------------------ VDP
@@ -83,6 +84,7 @@ display_init:                   ; SCREEN 5, 212 lines, 16x16 sprites, palette, c
 
         xor a
         ld b,14 : call vdp_reg
+        call end_init
         jp sprite_init
 
 vdp_waddr:                      ; HL = VRAM address (bits 14-0; A16..A14 are R#14)
@@ -1331,6 +1333,9 @@ load_file:
         jp load_level
 .nm:    pop hl
 .other: ld a,(tmp0)
+        cp 'D'
+        call z,demo_load
+        ld a,(tmp0)
         cp 'H'
         call z,hs_load                  ; HISCORES/TAXI: the saved table from the cartridge SRAM (if there is one)
         xor a
@@ -1520,32 +1525,126 @@ load_level:
         xor a
         ret
 
-; file_load: A = file id (1 title, 2 logo): copy the resource into FBUF (the C64 address range of the file is mapped onto FBUF by mapp)
-file_load:
-        ld c,a
+; file_map: A = high byte of a C64 address in a lazily loaded file area (title $90-$97, logo $C6-$CD, ending $17-$1F, demo $09-$0B) -> A = high byte of its RAM copy.
+; The file is loaded into FBUF when another one is there (the ending: the last page, $1F, is in the page of DQ; the demo is put there by load_file).
+file_map:
+        ld b,a
+        ld c,2                  ; C = file id, D = first page of the area
+        ld d,0xC6
+        cp 0xA0
+        jr nc,.have
+        ld c,1
+        ld d,0x90
+        cp 0x90
+        jr nc,.have
+        ld c,5
+        ld d,9
+        cp 0x0C
+        jr c,.have
+        ld c,4
+        ld d,0x17
+.have:  ld a,(fbuf_id)
+        cp c
+        jr z,.ok
+        ld a,c
+        ld (fbuf_id),a
+        cp 5                    ; the demo is never loaded on demand
+        push bc
+        push de
+        call nz,file_load
+        pop de
+        pop bc
+.ok:    ld a,b
+        sub d
+        add a,FBUF_H
+        ld e,a
+        ld a,c
+        cp 4
+        ld a,e
+        ret nz
+        ld a,b
+        cp 0x1F
+        ld a,e
+        ret nz
+        ld a,DQ >> 8
+        ret
+
+; dir_get: A = file id -> HL = source (bank DATA0), BC = length
+dir_get:
         ld l,a
         ld h,0
         add hl,hl
         add hl,hl
         ld de,DATA_DIR
-        add hl,de               ; directory entry of the file (index = id)
-        ld de,tmp0
-        push bc
+        add hl,de
+        ld de,tmp0 + 12
         ld bc,4
         ld a,BANK_DATA0
         call bank_ldir
-        pop bc
-        ld hl,(tmp0 + 2)
-        push hl                 ; length
-        ld hl,(tmp0)            ; source
+        ld bc,(tmp0 + 14)
+        ld hl,(tmp0 + 12)
+        ret
+
+; file_load: A = file id (1 title, 2 logo, 4 ending): copy the resource into FBUF (the C64 address range of the file is mapped onto FBUF by mapp)
+file_load:
+        push af
+        call dir_get
+        pop af
         ld de,FBUF
-        ld a,c
+        cp 4
+        jr z,.end
         cp 1
         jr nz,.go
         ld de,FBUF + 0x24       ; the title file loads at C64 $9024
-.go:    pop bc
+.go:    ld a,BANK_DATA0
+        jp bank_ldir
+.end:   push hl                 ; the ending loads at $1770: pages $17..$1E are FBUF (the file starts at +$70), page $1F (255 bytes) is DQ
+        ld bc,0x790
+        ld de,FBUF + 0x70
+        ld a,BANK_DATA0
+        call bank_ldir
+        pop hl
+        ld de,0x790
+        add hl,de
+        ld bc,255
+        ld de,DQ
         ld a,BANK_DATA0
         jp bank_ldir
+
+; end_init: the first 16 bytes of the ending ($1770, read directly by the engine) and the demo ($0900) live in LD1 / LD0
+end_init:
+        ld a,DIR_END
+        call dir_get
+        ld de,LD1
+        ld bc,16
+        ld a,BANK_DATA0
+        jp bank_ldir
+
+; demo_load: 'DEMO/x' (x = H M S T): the recording goes to $0902 (FBUF + 2, pages $09-$0B) and its first bytes to LD0
+demo_load:
+        ld a,(tmp0 + 5)
+        ld hl,demo_ids
+        ld b,4
+        ld c,5
+.f:     cp (hl)
+        jr z,.found
+        inc hl
+        inc c
+        djnz .f
+        ret
+.found: ld a,c
+        call dir_get
+        ld de,FBUF + 2
+        ld a,BANK_DATA0
+        call bank_ldir
+        ld hl,FBUF + 2
+        ld de,LD0 + 2
+        ld bc,14
+        ldir
+        ld a,5
+        ld (fbuf_id),a
+        ret
+demo_ids: db 'H','M','S','T'
 
 ; ------------------------------------------------------------------------------------------------ hardware sprites
 ; Every C64 sprite slot owns 4 hardware planes (4*slot .. 4*slot+3): the record kind says which are used (OR pairs for 3-colour art, stacked planes for tall art).
