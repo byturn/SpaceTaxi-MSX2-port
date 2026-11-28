@@ -111,7 +111,7 @@ isr_hook:                       ; H.KEYI: the BIOS has saved the registers; read
         ld a,(frames)
         inc a
         ld (frames),a
-        ld a,(pages_on)         ; page mode: show the next of the 3 pages every 3 frames (the ISR only runs while frame_sync waits: no VDP access is interrupted)
+        ld a,(pages_on)         ; page mode: show the next of the pg_n pages every pg_period frames (the ISR only runs while frame_sync waits: no VDP access is interrupted)
         or a
         jr z,.n
         ld a,(pg_cnt)
@@ -126,7 +126,10 @@ isr_hook:                       ; H.KEYI: the BIOS has saved the registers; read
         ld (pg_cnt),a
         ld a,(PGCUR)
         inc a
-        cp 3
+        push hl
+        ld hl,pg_n
+        cp (hl)
+        pop hl
         jr c,.pg
         xor a
 .pg:    ld (PGCUR),a

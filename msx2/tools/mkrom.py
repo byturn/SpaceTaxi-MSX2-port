@@ -229,7 +229,7 @@ def build_sprites():
         for pos, pl in planes:
             pat = bytes(pl[:32])
             if pat not in setpats[S]: setpats[S].append(pat)
-            ents.append((pos, hz0 + setpats[S].index(pat), cid(norm(pl[:32], pl[32:48]))))
+            ents.append((pos, hz0 + setpats[S].index(pat), 254))      # colour id 254: the colour of the C64 slot ($D027 + slot), see plat2.asm slot_col
         lab = 'hrec_%s_%d' % (S, int(n[1:]))
         haz.setdefault(S, {})[int(n[1:])] = lab
         res_rec(lab, set_top[S], ents)

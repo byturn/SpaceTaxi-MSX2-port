@@ -62,6 +62,7 @@ spr_slot        equ PV + 0x71
 muse_drawn      equ PV + 0x72
 muse_want       equ PV + 0x73
 title_on        equ PV + 0x75           ; the title screen is shown (stretched downwards)
+pg_n            equ PV + 0x77           ; display pages used by page mode (3 or 4: pages 0..pg_n-1)
 warp_on         equ PV + 0x76           ; the level change scene (taxi in slot 7) is shown: the taxi uses the planes of slot 0
 cheat_on        equ PV + 0x74           ; the level cheat is active (spr_set follows curlevel)
 gsrc            equ PV + 0x78           ; 8 bytes: hole glyph of an inverse-video box

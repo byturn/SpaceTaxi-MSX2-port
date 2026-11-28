@@ -35,7 +35,7 @@ display_init:                   ; SCREEN 5, 212 lines, 16x16 sprites, palette, c
         ld a,0x62 : ld b,1 : call vdp_reg
         ld a,0x1F : ld b,2 : call vdp_reg
         ld a,0x08 : ld b,8 : call vdp_reg
-        ld a,0xEC : ld b,5 : call vdp_reg
+        ld a,0xEF : ld b,5 : call vdp_reg
         xor a : ld b,11 : call vdp_reg
         ld a,0x0F : ld b,6 : call vdp_reg
         ld a,(pal_pal)
@@ -62,7 +62,7 @@ display_init:                   ; SCREEN 5, 212 lines, 16x16 sprites, palette, c
         ld a,b
         cp 16
         jr c,.p
-        ; clear VRAM 0000h-17FFFh: display pages 0..2 (page 0 includes the sprite tables); page 3 is the cell atlas
+        ; clear the whole VRAM (display pages 0..3; page 0 includes the sprite tables, the cell atlas sits in the lines 212.. of page 2)
         ld ixl,0
 .cp:    ld a,ixl
         ld b,14 : call vdp_reg
@@ -79,7 +79,7 @@ display_init:                   ; SCREEN 5, 212 lines, 16x16 sprites, palette, c
         jr nz,.c0
         inc ixl
         ld a,ixl
-        cp 6
+        cp 8
         jr nz,.cp
 
         xor a
@@ -121,7 +121,7 @@ frame_sync:                     ; wait for the next vblank, then bring the scree
         include "animphase.inc"
 ; ------------------------------------------------------------------------------------------------ cell drawing
 ; DE = cell offset (0..999): draw the 6x8 glyph SCR[off] in color COL[off] (4 bits per dot, black background) at the cell's VRAM address.
-draw_cell:                      ; (char, colour) -> 6x8 image: kept in the atlas (VRAM page 3, 128 slots, direct mapped, tags in TAGS), cells are HMMM copies of it.
+draw_cell:                      ; (char, colour) -> 6x8 image: kept in the atlas (VRAM page 2, lines 212..243 = the part that is not displayed; 128 slots, direct mapped, tags in TAGS), cells are HMMM copies of it.
         ld a,(anim_pal)         ; palette animated level: a cell that already shows the animated glyph (its colour is a palette entry) needs no redraw
         or a
         jr z,.go
@@ -222,11 +222,12 @@ draw_cell:                      ; (char, colour) -> 6x8 image: kept in the atlas
         call atlas_get
         ld (dc_idx),a
         ld e,0
-        call cell_copy
-        ld e,1
-        call cell_copy
-        ld e,2
-        jp cell_copy
+.pl:    call cell_copy          ; the cell goes to every display page
+        inc e
+        ld a,(pg_n)
+        cp e
+        jr nz,.pl
+        ret
 .anim:  ld a,(anim_pal)
         or a
         ld a,b
@@ -266,8 +267,8 @@ draw_cell:                      ; (char, colour) -> 6x8 image: kept in the atlas
         call cell_copy
         pop de
         inc e
-        ld a,e
-        cp 3
+        ld a,(pg_n)
+        cp e
         jr nz,.al
         ret
 
@@ -453,7 +454,7 @@ atlas_get:
 .w0:    in a,(VDP_C)            ; a running copy may still read this slot
         rrca
         jr c,.w0
-        ld a,6                  ; R#14 = 6: page 3 first half (A16..A14 = 110b)
+        ld a,5                  ; R#14 = 5: A16..A14 = 101b: page 2 from line 128 (VRAM 14000h..17FFFh), the atlas starts at 16A00h = line 212 of page 2
         out (VDP_C),a
         ld a,0x8E
         out (VDP_C),a
@@ -463,7 +464,7 @@ atlas_get:
         rrca
         rrca
         rrca
-        or 0x40
+        add a,0x6A              ; 40h (write) + 2A00h >> 8 (16A00h - 14000h)
         ld d,a
         ld a,b
         and 31                  ; byte offset: (idx & 31) * 3
@@ -506,7 +507,8 @@ cell_copy:
         ld a,b
         and 0x60
         rrca
-        rrca                    ; (idx >> 5) * 8 = y of the slot inside page 3 (low byte; the high byte is 3)
+        rrca                    ; (idx >> 5) * 8 + 212 = y of the slot inside page 2 (low byte; the high byte is 2)
+        add a,212
         ld (CMDBLK + 2),a
         ld bc,(dc_addr)
         ld a,c
@@ -554,6 +556,8 @@ pages_decide:
         jr .set
 .on:    ld a,1
         ld (pages_on),a
+        ld a,3                  ; the pages of the page mode (3: TELEPORTS and ELECTROIDS; 4 is possible: pages 0..3)
+        ld (pg_n),a
 .set:   ld hl,ANIMMAP
         ld de,ANIMMAP + 1
         ld bc,124
@@ -807,8 +811,8 @@ chr_init:
         ld (CMDBLK + 10),a      ; NY
         ld a,0xD0
         ld (CMDBLK + 14),a      ; HMMM
-        ld a,3
-        ld (CMDBLK + 3),a       ; SY high byte: the atlas lives in page 3 (lines 768..1023)
+        ld a,2
+        ld (CMDBLK + 3),a       ; SY high byte: the atlas lives in page 2 (lines 468..499)
         ld hl,TAGS              ; atlas empty
         ld b,128
 .tg:    ld (hl),0
@@ -2009,6 +2013,9 @@ pcol_chk:
         cp c
         jr z,.same
         ld (hl),c
+        ld a,c
+        cp 0xC0
+        jr nc,.gen
         ld l,c
         ld h,0
         add hl,hl
@@ -2031,7 +2038,43 @@ pcol_chk:
         ld b,16
         ld c,VDP_D
         otir
+        jr .same
+.gen:   and 15                  ; colour id 0C0h + MSX colour: all 16 lines in that colour
+        ld d,a
+        ld l,e
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld bc,SPR_COL
+        add hl,bc
+        call vdp_waddr
+        ld b,16
+        ld a,d
+.g:     out (VDP_D),a
+        djnz .g
 .same:  pop bc
+        pop de
+        pop hl
+        ret
+
+; slot_col: -> A = colour id 0C0h + MSX colour of the sprite colour register of the current C64 slot (preserves HL, DE, BC)
+slot_col:
+        push hl
+        push de
+        ld a,(spr_slot)
+        ld e,a
+        ld d,0
+        ld hl,VIC + 0x27
+        add hl,de
+        ld a,(hl)
+        and 15
+        ld e,a
+        ld hl,c64msx
+        add hl,de
+        ld a,(hl)
+        or 0xC0
         pop de
         pop hl
         ret
@@ -2219,6 +2262,8 @@ update_sprites:
         pop hl
 .rl:    ld a,(hl)               ; colour id
         inc hl
+        cp 0xFE
+        call z,slot_col         ; hazards: the colour of the slot
         call pcol_chk
         ld a,(hl)               ; pos
         inc hl
