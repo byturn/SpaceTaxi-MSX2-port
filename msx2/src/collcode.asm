@@ -155,10 +155,10 @@ cv_bg:
         ld a,(cv_i)
         cp 1
         jr z,.pr
-        call cv_approx          ; everything but the taxi: the cells under the box of the shape
-        jr .rs
-.pr:    call cv_one             ; the taxi: dot exact
-.rs:    jr z,.next
+        call cv_approx          ; everything but the taxi: first the cells under the box of the shape (no cell, no hit) ...
+        jr z,.next
+.pr:    call cv_one             ; ... then dot exact
+        jr z,.next
         ld a,(cv_i)
         ld hl,coll_sb
         or (hl)
