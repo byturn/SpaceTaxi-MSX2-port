@@ -1352,6 +1352,20 @@ load_file:
         djnz .sm
         ld a,(hl)
         pop hl
+        ld c,a
+        ld a,(cheat_on)
+        or a
+        ld a,c
+        jr z,.sfs
+        ld a,(curlevel)         ; level cheat: the set of the cheated level
+        add a,'A'
+.sfs:   call spr_lookup
+        xor a
+        ret
+.sn:    pop hl
+        jr .other
+; spr_lookup: A = level letter -> spr_set (1..10 = index in spr_sets, 0 = none), the sprite slots reload their frames
+spr_lookup:
         ld hl,spr_sets
         ld b,10
         ld c,1
@@ -1369,10 +1383,7 @@ load_file:
         ld bc,15
         ld (hl),0
         ldir
-        xor a
         ret
-.sn:    pop hl
-        jr .other
 ; ---- high scores in the cartridge SRAM: signature 'TXH1', the 250 byte table (C64 $4A89, EMB4), checksum
 hs_sig: db "TXH1"
 hs_sum:                         ; C = checksum of the table in DQ + 4
@@ -1439,6 +1450,8 @@ cheat_lv:
         push bc
         push de
         ld e,a
+        xor a
+        ld (cheat_on),a
         in a,(0xAA)             ; only with CTRL held (keyboard row 6 bit 1; players map the joystick buttons to Z, X, C ...)
         and 0xF0
         or 6
@@ -1479,6 +1492,8 @@ cheat_lv:
         cp 25
         jr nc,.nx               ; not a letter A..Y (other keys of the row, Z)
         ld e,a
+        ld a,1
+        ld (cheat_on),a         ; the level sprite set (SPRITES/x) of the engine's own level is wrong now: spr_lookup uses curlevel
         jr .out
 
 ; load_level: A = level index 0..24: decompress screen codes -> SCR, color dump -> COL, params + hook module block -> LVP
@@ -1493,6 +1508,13 @@ load_level:
         pop af
         ld (curlevel),a
         ld e,a
+        ld a,(cheat_on)
+        or a
+        jr z,.nocheat
+        ld a,e
+        add a,'A'
+        call spr_lookup
+.nocheat:
         xor a
         ld (anim_pal),a
         ld a,e

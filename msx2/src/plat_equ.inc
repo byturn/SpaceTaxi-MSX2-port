@@ -63,6 +63,7 @@ spr_set         equ PV + 0x70           ; level sprite set 1..10 (index into 'CE
 spr_slot        equ PV + 0x71
 muse_drawn      equ PV + 0x72
 muse_want       equ PV + 0x73
+cheat_on        equ PV + 0x74           ; the level cheat is active (spr_set follows curlevel)
 gsrc            equ PV + 0x78           ; 8 bytes: hole glyph of an inverse-video box
 conv_dst        equ PV + 0x80           ; word: destination of the glyph being converted
 gsrcp           equ PV + 0x82           ; word: source of the glyph being converted
