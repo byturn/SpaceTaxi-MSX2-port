@@ -110,6 +110,7 @@ frame_sync:                     ; wait for the next vblank, then bring the scree
         xor a
         ld (coll_valid),a       ; the collision registers are recomputed on the next read
         call inst_check         ; instructions screen on / off
+        call bg_check           ; background colour ($D021)
         call logo_palette       ; the title logo colour is a palette entry
         call update_sprites     ; sprite tables first: they must be written during the vblank, not while the beam is drawing
         ld a,(chr_any)
@@ -209,7 +210,22 @@ draw_cell:                      ; (char, colour) -> 6x8 image: kept in the atlas
         cp 0xCB
         jr nz,.nf
 .f11:   ld b,11
-.nf:
+.nf:    ld a,(bg_c64)           ; a background colour: the C64 colour 0 and the background colour change places (palette entry 0 is the background of the cells)
+        or a
+        jr z,.nb
+        ld a,b
+        cp 16
+        jr nc,.nb
+        or a
+        jr nz,.n0
+        ld a,(bg_c64)
+        ld b,a
+        jr .nb
+.n0:    ld a,(bg_c64)
+        cp b
+        jr nz,.nb
+        ld b,0
+.nb:
         ld a,(pages_on)
         or a
         jr nz,.paged
@@ -313,6 +329,60 @@ inst_check:
         ldir
         ld hl,1000
         ld (dirty_cnt),hl
+        ret
+
+; bg_check: the engine sets the background colour $D021 (level G, BLACK HOLE: black walls on dark grey): palette entry 0 (background of the cells, backdrop) takes that colour,
+; the entry the colour normally has becomes black, draw_cell swaps the two C64 colours; the atlas is forgotten and the whole screen is redrawn
+bg_check:
+        ld a,(VIC + 0x21)
+        and 15
+        ld hl,bg_c64
+        cp (hl)
+        ret z
+        ld (hl),a
+        ld hl,pal_tab           ; the normal palette
+        ld b,0
+.r:     ld a,b
+        call pal_put
+        inc hl
+        inc b
+        ld a,b
+        cp 16
+        jr c,.r
+        ld a,(bg_c64)
+        or a
+        jr z,.fl
+        ld e,a
+        ld d,0
+        ld hl,c64msx
+        add hl,de
+        ld c,(hl)               ; the MSX entry of the background colour
+        ld a,c
+        add a,a
+        ld e,a
+        ld hl,pal_tab
+        add hl,de
+        xor a
+        call pal_put            ; entry 0 = the background colour
+        ld hl,pal_tab
+        ld a,c
+        call pal_put            ; its own entry = black
+.fl:    ld hl,TAGS              ; forget the atlas, redraw everything
+        ld b,128
+.tg:    ld (hl),0
+        inc hl
+        ld (hl),0xFF
+        inc hl
+        djnz .tg
+        ld hl,DIRTYMAP
+        ld de,DIRTYMAP + 1
+        ld bc,124
+        ld (hl),0xFF
+        ldir
+        ld hl,1000
+        ld (dirty_cnt),hl
+        ld a,1
+        ld (dq_full),a
         ret
 
 pal_put:                        ; palette entry A <- the two bytes at HL
