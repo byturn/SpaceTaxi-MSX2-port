@@ -13,6 +13,16 @@ hw_rd_collide_ss:               ; the registers and flags of the translated code
         or a
         call z,collide_calc
         ld a,(coll_ss)
+        ld b,a
+        ld a,(VARB + 0x50)      ; LANDED_PAD: the taxi stands on a pad
+        or a
+        jr z,.ss
+        ld a,(VARB + 0x63)      ; WALK 1 (the passenger appears) and 2 (waits): no collision with the landed taxi (the engine would count it as a hit and kill the passenger)
+        dec a
+        cp 2
+        jr nc,.ss
+        res 1,b
+.ss:    ld a,b
         ld (cv_res),a
         pop ix
         pop hl
