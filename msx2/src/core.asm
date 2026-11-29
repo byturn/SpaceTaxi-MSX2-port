@@ -909,12 +909,127 @@ gk_tab:                         ; PETSCII per matrix position (row * 8 + bit), 0
         db 'K','L','M','N','O','P','Q','R'
         db 'S','T','U','V','W','X','Y','Z'
         db 0,0,0,0,0,0,0,0
-        db 0,0,0,0,0,0x14,0,0x0D
+        db 0,0x8C,0,0,0,0x14,0,0x0D      ; F5 = the C64 F8 ($8C): on the instructions page it clears the high scores
         db 0x20,0,0,0x14,0,0,0,0
-k_stop:
-        ld a,0xFF
-        or a                    ; Z clear: STOP not pressed
+k_stop:                         ; the C64 RUN/STOP = ESC here (keyboard row 7 bit 2, 0 = pressed): Z set when pressed
+        push bc
+        in a,(0xAA)
+        and 0xF0
+        or 7
+        out (0xAA),a
+        in a,(0xA9)
+        pop bc
+        and 0x04                ; bit 2 = 0 (ESC pressed): the result is 0 = Z set; not pressed: NZ
         ret
+
+; plat_pause_poll: patched into the engine's pause check ($4FCB, called in every main loop pass and in the pause loop itself): F1 (keyboard row 6 bit 5) toggles the pause,
+; written to bit 0 of $028D (SYS1 + 1Dh), the flag the engine tests (the C64 SHIFT / SHIFT LOCK).  While paused every call waits for a frame (display and sound keep going).  Keeps all registers.
+plat_pause_poll:
+        push af
+        push bc
+        in a,(0xAA)
+        and 0xF0
+        or 6
+        out (0xAA),a
+        in a,(0xA9)
+        and 0x20                ; 0 = F1 pressed
+        ld b,a
+        ld a,(pause_prev)
+        cp b
+        jr z,.same
+        ld a,b
+        ld (pause_prev),a
+        or a
+        jr nz,.same             ; released: no edge
+        ld a,(pause_on)         ; pressed: toggle
+        xor 1
+        ld (pause_on),a
+        ld (SYS1 + 0x1D),a
+.same:  pop bc
+        pop af
+        push af
+        ld a,(pause_on)
+        or a
+        jr z,.run
+        call locus_poll
+        pop af
+        jp plat_wait_vblank     ; paused: one frame per pass
+.run:   pop af
+        ret
+; locus_poll: while paused, the letters L O C U S typed one after the other (keyboard rows 2..5, the lowest pressed key) set cheat_next and end the pause: the level is left
+locus_poll:
+        push bc
+        push de
+        ld b,2
+.r:     in a,(0xAA)
+        and 0xF0
+        or b
+        out (0xAA),a
+        in a,(0xA9)
+        cpl
+        or a
+        jr nz,.hit
+        inc b
+        ld a,b
+        cp 6
+        jr nz,.r
+        ld a,0xFF
+        jr .cmp
+.hit:   ld c,a
+        ld d,0
+.b:     srl c
+        jr c,.g
+        inc d
+        jr .b
+.g:     ld a,b
+        sub 2
+        add a,a
+        add a,a
+        add a,a
+        add a,d
+        sub 6                   ; letter index A = 0 .. Z = 25 (row 2: A = bit 6, B = bit 7)
+        cp 26
+        jr c,.cmp
+        ld a,0xFF
+.cmp:   ld hl,lc_last
+        cp (hl)
+        jr z,.out
+        ld (hl),a
+        cp 0xFF
+        jr z,.out
+        ld c,a
+        ld a,(lc_pos)
+        ld e,a
+        ld d,0
+        ld hl,lc_seq
+        add hl,de
+        ld a,(hl)
+        cp c
+        jr nz,.bad
+        ld a,e
+        inc a
+        cp 5
+        jr z,.done
+        ld (lc_pos),a
+        jr .out
+.bad:   ld a,c
+        cp 11                   ; L starts again
+        ld a,0
+        jr nz,.sp
+        inc a
+.sp:    ld (lc_pos),a
+        jr .out
+.done:  xor a
+        ld (lc_pos),a
+        inc a
+        ld (cheat_next),a
+        xor a
+        ld (pause_on),a
+        ld (SYS1 + 0x1D),a
+.out:   pop de
+        pop bc
+        ret
+lc_seq: db 11,14,2,20,18
 k_readst:
         xor a
         ret

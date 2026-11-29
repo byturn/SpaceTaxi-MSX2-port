@@ -2679,8 +2679,56 @@ save_file:                      ; the engine's SAVE: only "@:HISCORES/TAXI" is k
         call hs_sum
         ld a,c
         ld (DQ + 254),a
+        ld a,(hs_erase)                 ; F5 on the instructions screen: erase our records instead of saving
+        or a
         ld hl,pac_cb_save
-        jp pac_foreach
+        jr z,.sv
+        xor a
+        ld (hs_erase),a
+        ld a,0xFF
+        ld (pac_slot),a                 ; the next save searches for a place again
+        ld (pac_off),a
+        ld hl,pac_cb_erase
+.sv:    jp pac_foreach
+pac_cb_erase:                           ; every block with our signature -> 256 bytes of FFh (blank); never stops (all FM-PACs)
+        call pac_open
+        ld a,1
+        ld (pac_blk),a
+.e1:    ld de,0
+        ld hl,hs_sig
+        ld b,4
+.e2:    push bc
+        push hl
+        push de
+        call pac_addr
+        call pac_rd
+        pop de
+        pop hl
+        pop bc
+        cp (hl)
+        jr nz,.e4
+        inc hl
+        inc de
+        djnz .e2
+        ld de,0                         ; ours: blank it
+        ld b,0
+.e3:    push bc
+        push de
+        call pac_addr
+        ld e,0xFF
+        call pac_wr
+        pop de
+        pop bc
+        inc de
+        djnz .e3
+.e4:    ld a,(pac_blk)
+        inc a
+        ld (pac_blk),a
+        cp 31
+        jr nz,.e1
+        call pac_close
+        or a
+        ret
 pac_cb_save:
         call pac_open
         ld a,(pac_try)                  ; the record was loaded from this FM-PAC: its block

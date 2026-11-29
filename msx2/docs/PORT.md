@@ -199,3 +199,8 @@ Hold **CTRL + Z** (the one unused letter) while a level loads (the game start in
 * The openMSX user data used by the scripts (`OPENMSX_USER_DATA=.../_a2sabotage/msx2/build/ud`) stores `master_volume 0`: pass `-command "set master_volume 80"` to hear anything. Run only ONE instance with sound at a time.
 * Run long scenarios (the ending takes about 130 s emulated) in the background; screenshots per level: `tools/lvshots.sh`.
 * Frame rate: the engine loop waits two VBLANKs per iteration, so the game logic runs at 30 fps on a 60 Hz VDP and 25 fps on 50 Hz (like the C64 NTSC / PAL); `pal_pal` selects the music tick rate.
+
+## Keys (MSX)
+* Taxi: joystick or cursor keys, fire button or SPACE (landing gear). **F1** = pause / resume (patch at `$4FCB`, `plat_pause_poll`; the C64 used SHIFT / SHIFT LOCK). **ESC** = abort the game (`k_stop`; the C64 RUN/STOP). **F5** on the instructions screen = clear the high scores (the C64 F8, `gk_tab` -> `$8C`).
+* F5: the patch at `$4FC8` sets `hs_erase` before the engine's `JMP $4E11` (table reset + SAVE); `save_file` then blanks every `TXH1` block of every FM-PAC (256 x FFh) instead of writing, and forgets the remembered block, so the next save searches the SRAM again (own block, else the first blank one). The instructions text (`INST_ROWS` in mkrom.py) was rewritten for these keys and the PAC SRAM.
+* Test cheat: while paused, type **L O C U S**: the pause ends and the level is left as if the taxi had flown out through the top (`locus_poll` in core.asm, patch at `$6BE7`, flag `cheat_next`). On the warp screen CTRL + A..Y still jump to a level. Tools: `tools/instkeys.tcl`, `tools/gamekeys.tcl` (`EXTRA="-ext fmpac"` for `run.sh`).

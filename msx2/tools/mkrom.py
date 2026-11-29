@@ -99,6 +99,33 @@ def gen_syms(symfile, out, names=None):
 SPR_SETS = 'CEFGKMPRWY'
 
 
+INST_ROWS = [
+    '   Use the joystick or cursor keys to',
+    'guide your taxi about each screen.  The',
+    'object is to pick up passengers when',
+    'they appear on a pad and deliver them to',
+    'the place they want to go.  After you',
+    'make all your deliveries for a screen,',
+    'the force field will open at the top and',
+    'allow you to move on to the next screen.',
+    '   Your score for each delivery consists',
+    'of a flat rate plus a tip if the',
+    'passenger was pleased with the way that',
+    'you flew between pads.  If you try to',
+    'land too fast you will crash.  There are',
+    '24 DIFFERENT screens plus a mystery',
+    'screen, and 5 game variations.  High',
+    'scores are saved in the PAC SRAM. To',
+    'clear them press F5 NOW. To abort a game',
+    'press ESC. To pause a game press F1. The',
+    'joystick or cursor keys control the',
+    "taxi's thrust. The fire button or SPACE",
+    'controls the landing gear.',
+    'Some scenes are tricky and hard, but',
+    "with practice you'll make it to the",
+    'mystery screen!!!',
+    '    Press FIRE or SPACE to return.',
+]
 TITLE_CREDIT = 'MSX2 Conversion Byturn 2026'
 
 
@@ -666,6 +693,13 @@ def main():
                 code = 0x20 if ch == ' ' else (0x30 + ord(ch) - 48 if ch.isdigit() else (0x41 + ord(ch) - 65 if ch.isupper() else 1 + ord(ch) - 97))
                 d[17 * 40 + c0 + k] = code
                 if ch != ' ': d[1000 + 17 * 40 + c0 + k] = 0xFE
+            d = bytes(d)
+        if name == 'TAXI_INST':
+            d = bytearray(d)          # instructions text, MSX2 version (PAC SRAM high scores, F5/ESC/F1, cursor keys, SPACE); screen codes as in the title font
+            for r, txt in enumerate(INST_ROWS):
+                for k in range(40):
+                    ch = txt[k] if k < len(txt) else ' '
+                    d[r * 40 + k] = 0x20 if ch == ' ' else (1 + ord(ch) - 97 if ch.islower() else ord(ch))
             d = bytes(d)
         files.append(d)
     # the resource files are LZSS streams (decoded by lz_decode into the CHR RAM / FBUF); directory: 4 bytes per file (stream address, raw length), then 16 bytes of the

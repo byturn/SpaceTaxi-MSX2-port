@@ -73,6 +73,12 @@ pac_off         equ 0xF2B3              ; ... and its 256 byte block in the SRAM
 pac_try         equ 0xF2B4              ; slot being handled
 pac_cb          equ 0xF2B5              ; word: routine called for every PAC found
 pac_blk         equ 0xF2B7              ; block being looked at
+pause_on        equ 0xF2B8              ; 1 = paused (F1 toggles it; mirrored in bit 0 of $028D for the engine)
+pause_prev      equ 0xF2B9              ; the F1 key state of the last poll (0 = pressed, 20h = released)
+lc_pos          equ 0xF2BB              ; LOCUS cheat (typed while paused): letters matched so far
+lc_last         equ 0xF2BC              ; the letter key of the last poll (0FFh = none)
+cheat_next      equ 0xF2BD              ; 1 = the next EXIT_TOP_CHECK takes the level exit
+hs_erase        equ 0xF2BA              ; 1 = the next SAVE of the high scores erases our PAC records (F5)
 cheat_end       equ PV + 0x6D           ; CTRL + Z cheat: the main loop jumps to the ending
 cheat_on        equ PV + 0x74           ; the level cheat is active (spr_set follows curlevel)
 gsrc            equ PV + 0x78           ; 8 bytes: hole glyph of an inverse-video box
