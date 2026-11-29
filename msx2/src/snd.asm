@@ -398,7 +398,7 @@ mus_step:
         jr z,.fire
         dec a
         ld (mus_cnt),a
-        ret
+        ret nz                          ; a record fires at the tick its dt runs out: dt ticks after the previous one (exactly the original timing)
 .fire:  ld hl,(mus_ptr)
         ld a,(hl)                       ; dt of this record was consumed: the record is (dt, reg, value)
         inc hl
