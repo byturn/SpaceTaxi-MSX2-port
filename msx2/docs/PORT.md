@@ -50,7 +50,7 @@ Level modules (TAXI_MOD_x, 3000 B at $7530): screen 1000 + color dump 1000 + par
 * **Hardware reads:** `hw_rd_joy` ($DC00 -> A, active low bits as on the C64), `hw_rd_collide_ss` / `hw_rd_collide_sb` ($D01E/$D01F: sprite-sprite and sprite-background
   collision bits, to be computed in software from C64-coordinate masks), `hw_rd_sid_rnd` ($D41B random byte).
 * **Pointers / charset:** `mapp`, `chr_mark`.
-* **KERNAL:** `k_getin k_stop k_readst k_setlfs k_setnam k_open k_close k_chkin k_chkout k_clrchn k_chrout k_clall k_load k_save` (level loading = `k_load` of TAXI_MOD_x;
+* **KERNAL:** `k_getin` (MSX keyboard matrix rows 0-8 -> one PETSCII code per key press: letters, digits, space, RETURN $0D, BS/DEL $14, `-` `=` `,` `.`, SHIFT+1 = `!`; a held key is returned once, `gk_last`; used by the name entry and the title menus), `k_stop k_readst k_setlfs k_setnam k_open k_close k_chkin k_chkout k_clrchn k_chrout k_clall k_load k_save` (level loading = `k_load` of TAXI_MOD_x;
   hiscore save/load can be a no-op or SRAM later).
 * **Other:** `music_init music_play music_play_sel` ($CC00/$CB02/$CB00, SID music driver -> PSG), `voice_speak` ($9802, blocking speech), `plat_exit` (was BASIC cold start).
 * Also unresolved by design: the title/ending sprite uses (see DESIGN.md), SID sound-effect shadows -> PSG, border/background color writes (ignored).
@@ -94,7 +94,7 @@ Build: `python -I tools/mkrom.py` (extract data, translate, generate tables, ass
 * **Level data**: the loader decompresses a level into FBUF (shared 2 KB buffer, also used lazily for the title / logo files); the engine copies it to SCR/COL itself from C64 $7530
   (mapped onto FBUF by maptab).
 Status: title, game-variation menus, level intro and the first level screen (with pads, fuel gauge, score, clock) render correctly. Missing: hardware sprites (taxi, passenger, hazards, explosion),
-software collision, sound/music, the MUSE logo (to be drawn straight into the background instead of sprites), hiscore storage, other resources (instructions, ending).
+software collision, sound/music, the MUSE logo (to be drawn straight into the background instead of sprites), hiscore storage, other resources (instructions, ending) - all of these are done now, see the sections below (this paragraph is a historical status).
 
 ## Status
 Done: extractor, charset resampling, analysis, translator for the engine + all 25 hook modules (assembles clean with stubs).
@@ -112,7 +112,7 @@ Known risks: pointer values stored in tables that are built at run time are not 
 * Not done: sprite/background priority (C64 $D01B), early-clock for sprites left of the screen, software collision ($D01E/$D01F are still 0: the taxi cannot crash or board yet), sound.
 
 ## Glyph conversion rules (tools/glyph6.py = reference, `conv_glyph` in plat2.asm, checked by tools/t6502/test_glyph.py)
-* Graphics (tiles, borders, anything with ink in column 0, or narrow ink touching column 7): keep source columns 0 1 3 4 6 7, i.e. drop 2 and 5 (mirror symmetric) -> diagonals keep a regular step.
+* Graphics (tiles, borders, anything with ink in column 0, or narrow ink touching column 7): keep source columns 0 1 3 4 5 7, i.e. drop the 3rd and the 7th dot from the left (columns 2 and 6) -> diagonals keep a regular step.
 * Text-like glyphs (column 0 empty): ink columns merged (identical neighbours nearest the centre first) to <= 5 wide, centred when narrower; a 2-dot stem in a 4-wide glyph (I, 1) becomes 1 dot.
 * Inverse-video boxes (full frame of ink: the status panel digits): the hole is converted like a text glyph and inverted back.
 
@@ -147,3 +147,23 @@ Known risks: pointer values stored in tables that are built at run time are not 
 ### Level cheat (testing)
 
 Hold **CTRL + a letter key A..Y** (CTRL so that joystick buttons mapped to letters cannot trigger it) (level A = 0 ... Y = 24) while a level loads and `cheat_lv` (plat2, called first thing in `load_level`) loads that level instead of the one the engine asked for: hold the letter and press fire through the menus until the game starts. `tools/cheatchk.tcl` (env `CHEAT_ROW`, `CHEAT_BIT` = openMSX key matrix row and mask) logs `curlevel` to check it; `force_level.py` is no longer needed.
+Hold **CTRL + Z** (the one unused letter) while a level loads (the game start included) and `cheat_lv` sets `cheat_end`; the MAIN_LOOP patch at $5F40 (tz80.py) then jumps to BONUS_SCREEN ($5A67), i.e. the ending, as soon as the level runs (not during a demo: `LEVEL_INTRO_FLAG` = 1). The level counter / game mode checks of EXIT_DISPATCH are bypassed, so this works in every game mode. `tools/ctrlz.tcl` runs it; `tools/endjump.tcl` (env `CNT`, `MODE`, `SHOTS`) jumps to EXIT_DISPATCH at a given level counter instead (the addresses `l_5F40` / `l_5A11` come from build/engine.sym and change with the engine code).
+
+## Ending (BONUS_SCREEN, $5A67)
+* Sequence: landing, "Shift Over", taxi bonus count (`TAXI_BONUS_COUNTDOWN`), the taxi drives away (frames $E2-$E8), ending song 5 (`plat_wait_song`, about 20 s, silent before), then the hiscore name entry and the title.
+* The taxi-away frames $E2-$E8 (multicolour, shrinking into the distance) are converted like the walkers (x0.8, Y/B/R planes, `build_sprites` in mkrom.py) but are DYNAMIC records (uploaded into the explosion windows 0..7 when shown): the resident pattern table has no room left for 14 more patterns (the largest hazard set, F, ends at pattern 62).
+* `plat_wait_song` (A = song) starts the song and then waits for `snd_playing`; before it only waited, so the song 5 / game over / other waits were silent.
+* RAM layout (plat_equ.inc): `DIRTYMAP` $DD00, `CHRFLAG` $DE00, `FBUF` $DF00 (2 KB), `DQ` $E700 (directly behind FBUF: the ending file's last page $1F and the hiscore table live there), `CH6` $E800 (must be 2 KB aligned: the collision code relies on it), `SPRRAM` $F000 = PLAT_END.
+* While the ending file is loaded (`fbuf_id` = 4) the dirty queue is pinned off (`dq_n` = DQ_SIZE, `dq_full` = 1: the bitmap path) so that it does not overwrite DQ; `flush_dirty` re-pins it.
+* `pal_restore` (page mode off) also puts the black palette entry of the background-colour trick back (`bg_c64`: entry 0 = the C64 background colour, the entry of that colour = black), otherwise the black hiscore entry text vanishes.
+* `PRINT_STRING_XY` stops at codes < 6 or >= $86 like the original (CMP #6 / BPL); the EMB copy of the hiscore text ($4A89-$4BA2) includes its terminators.
+
+## Display adjustments
+* The 240 dot game screen is right-aligned in the 256 dot MSX screen with R#18 = 7 (horizontal adjust, the largest left shift the VDP allows is 7 dots); the left 16 dots are the margin (celltab `8 + cx*3`, XTAB `+ 16`), sprites with x > 240 are hidden (XTAB 255).
+* Title: the credit line ("MSX2 Conversion ...", blue) is moved 3 dots right by `title_shift` (plat2) after the gaps are drawn.
+* Snowflake hazards (art/hazards.txt P0-P2, tools/flake.py) have a centre dot, arms from step 2.
+
+## Testing notes
+* The openMSX user data used by the scripts (`OPENMSX_USER_DATA=.../_a2sabotage/msx2/build/ud`) stores `master_volume 0`: pass `-command "set master_volume 80"` to hear anything. Run only ONE instance with sound at a time.
+* Run long scenarios (the ending takes about 130 s emulated) in the background; screenshots per level: `tools/lvshots.sh`.
+* Frame rate: the engine loop waits two VBLANKs per iteration, so the game logic runs at 30 fps on a 60 Hz VDP and 25 fps on 50 Hz (like the C64 NTSC / PAL); `pal_pal` selects the music tick rate.
