@@ -9,8 +9,8 @@ def flake(Lh, Ld, branches):
     for th in (0, 60, -60):
         c, s = vec(th)
         L = Lh if th == 0 else Ld
-        for t in range(0, L + 1):
-            if th != 0 and t % 2 == 1 and t != L: continue          # the diagonals are dotted
+        for t in range(1, L + 1):                                    # the centre dot stays empty (the original sprites have a hole in the middle)
+            if th != 0 and t % 2 == 1 and t != L and t != 1: continue   # the diagonals are dotted
             pts.add((rnd(t * c), rnd(t * s)))
         for (tb, bl) in branches:
             tb = tb if th != 0 else min(tb, Lh - 2)
