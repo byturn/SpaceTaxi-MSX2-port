@@ -2444,6 +2444,7 @@ T_J             equ tmp0 + 7
 T_K             equ tmp0 + 8
 T_HS            equ tmp0 + 9            ; hardware slot (planes) of the C64 slot being drawn
 T_DAT           equ tmp0 + 10
+T_SC            equ tmp0 + 12           ; the colour id of the hazard slot being drawn (0 = not looked up yet)
 vram_tmp        equ tmp0 + 14
         ASSERT (VIC & 0xFF) == 0
         ASSERT (SATTR & 0xFF) == 0
@@ -2877,22 +2878,54 @@ update_sprites:
         push hl
         call sat_ptr
         pop hl
+        ld a,(T_N)
+        ld iyl,a                ; planes to write
+        xor a
+        ld (T_SC),a             ; the colour of the slot is looked up once
 .rl:    ld a,(hl)               ; colour id
         inc hl
         cp 0xFE
-        call z,slot_col         ; hazards: the colour of the slot
-        call pcol_chk
+        jr nz,.ci
+        ld a,(T_SC)             ; hazards: the colour of the slot
+        or a
+        jr nz,.ci
+        call slot_col
+        ld (T_SC),a
+.ci:    push hl                 ; pcol_chk inline: nothing to do when the plane already has this colour id
+        ex af,af'
+        ld a,e
+        rrca
+        rrca
+        and 31                  ; plane
+        or PCOL & 0xFF          ; PCOL + plane (PCOL ends the page: no carry)
+        ld l,a
+        ld h,PCOL >> 8
+        ex af,af'
+        cp (hl)
+        jr z,.cs
+        call pcol_chk           ; (rare) the colour table of the plane is rewritten
+.cs:    pop hl
         ld a,(hl)               ; pos
         inc hl
-        call put_xy
-        ld a,(hl)               ; pattern number * 4
+        cp 2
+        jr nc,.p2
+        ld a,b                  ; the first pair: y, x (a y of 216 would end the sprite list: moved one line)
+        cp 216
+        jr nz,.y1
+        inc a
+.y1:    ld (de),a
+        inc de
+        ld a,c
+        ld (de),a
+        inc de
+        jr .pn
+.p2:    call put_xy
+.pn:    ld a,(hl)               ; pattern number * 4
         inc hl
         ld (de),a
         inc de
         inc de
-        ld a,(T_N)
-        dec a
-        ld (T_N),a
+        dec iyl
         jr nz,.rl
         jr .blank
 .dyn:   ld a,(T_HS)         ; explosion frame: pattern / colours are uploaded into the window of the slot when the frame changes
