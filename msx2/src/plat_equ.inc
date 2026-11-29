@@ -181,4 +181,4 @@ GSRC            equ DQ + 0xC0           ; 6 shapes x 8 bytes
 dc_mode         equ SPRRAM + 0xD4       ; draw_cell: 0 = the short path may be used (set at every flush)
 cc_last         equ SPRRAM + 0xD5       ; cell_copy: the atlas slot whose SX / SY are in CMDBLK (0FFh = none)
 fd_qn           equ SPRRAM + 0xD6       ; cells of the dirty queue drawn by this flush
-QBUD            equ 20                  ; cells per frame sync from the dirty queue
+QBUD            equ 12                  ; cells per frame sync from the dirty queue
