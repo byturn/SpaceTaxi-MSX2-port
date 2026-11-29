@@ -437,6 +437,8 @@ inst_check:
         ld (dirty_cnt),hl
         ret
 
+pal_lb: db 0x35,0x03            ; (R 3, G 3, B 5): the C64 light blue (6C5EB5) as close as 3 bit allows
+
 ; bg_check: the engine sets the background colour $D021 (level G, BLACK HOLE: black walls on dark grey): palette entry 0 (background of the cells, backdrop) takes that colour,
 ; the entry the colour normally has becomes black, draw_cell swaps the two C64 colours; the atlas is forgotten and the whole screen is redrawn
 bg_check:
@@ -468,7 +470,11 @@ bg_check:
         ld e,a
         ld hl,pal_tab
         add hl,de
-        xor a
+        ld a,(bg_c64)
+        cp 14
+        jr nz,.nlb
+        ld hl,pal_lb            ; the high score screen ($D021 = 14): the light blue of the C64 (the palette's light blue is far brighter: white text 2.9 : 1 instead of 5.4 : 1)
+.nlb:   xor a
         call pal_put            ; entry 0 = the background colour
         ld hl,pal_tab
         ld a,c
