@@ -260,8 +260,11 @@ draw_cell:                      ; (char, colour) -> 6x8 image: kept in the atlas
         ld a,(inst_on)
         or a
         jr z,.sc
-        ld hl,FBUF              ; the instructions screen: the text of TAXI_INST, black (colour 0) is the palette entry LOGO_PAL on the grey backdrop
-        ld a,b
+        ld hl,FBUF              ; the instructions screen: the text of TAXI_INST, black (colour 0) on the grey backdrop ($D021 = 15: the background colour mechanism draws the black text,
+        ld a,b                  ; bg_check puts the normal palette back, so the old way - black in the palette entry 14 - only works without it)
+        or a
+        jr nz,.sc
+        ld a,(bg_c64)
         or a
         jr nz,.sc
         ld b,14
