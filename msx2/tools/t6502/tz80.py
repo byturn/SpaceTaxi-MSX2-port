@@ -47,6 +47,11 @@ EXT = {
 EMB_473C = [k for k, (a, b) in enumerate(EMB) if a == 0x473C][0]
 # hand-patched code spans: start -> (z80 lines, continue at address or None = end of flow)
 PATCH = {
+    # fn_4056: A * ZP_ARG_B ($63/$64) -> ZP_ARG_A ($61/$62) by shift and add (the engine's screen address calculation row * 40 + column, used for every cell it pokes or prints);
+    # native (the alternate registers: X = C, Y = E, D = 0 of the translated code stay): the multiplicand ends up shifted left by 8 and $66 = 0 like after the original loop ($65 was scrap)
+    0x4056: (['exx', 'ld c,a', 'ld de,(ZP+0x63)', 'ld hl,0', 'ld b,8',
+              '@mul56_l:', 'srl c', 'jr nc,mul56_n', 'add hl,de', '@mul56_n:', 'sla e', 'rl d', 'djnz mul56_l',
+              'ld (ZP+0x61),hl', 'ld (ZP+0x63),de', 'xor a', 'ld (ZP+0x66),a', 'exx', 'ret'], None),
     0x4741: (['pop hl', 'ld (EMB%d),hl      ; caller return address' % EMB_473C, 'call l_477A'], 0x4750),
     0x476D: (['ld hl,(EMB%d)' % EMB_473C, 'jp (hl)       ; back to the caller (was TXS + PHA/PHA/RTS)'], None),
     0x5D3D: (['ld a,0xEA', 'ld (ZP+0x11),a        ; drive check result: START_FLAG_2 ($16) + ZP $11 must be 0 (no drive in the port)', 'ret'], None),

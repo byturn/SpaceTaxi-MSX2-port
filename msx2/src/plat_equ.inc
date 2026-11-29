@@ -97,7 +97,7 @@ cc_next         equ PV + 0x86           ; conversion cache: next entry to replac
 cc_src          equ PV + 0x88           ; word
 cc_dst          equ PV + 0x8A           ; word
 CCACHE          equ DIRTYMAP + 0x80     ; CC_N entries x (source 8 bytes + result 8 bytes) of recent glyph conversions (the laser bars of level H cycle through 8 shapes)
-CC_N            equ 8
+CC_N            equ 7                   ; (8 would overlap CHRLIST at PLAT_RAM + 0xF0)
 cv_blk          equ PV + 0xE8           ; 0 = the space glyph is blank (blank cells are skipped by cv_bg)
 cv_band         equ PV + 0xE9           ; cell row last examined for the current sprite (0FFh = none)
 cv_bnb          equ PV + 0xEA           ; ... 1 = something to test there
