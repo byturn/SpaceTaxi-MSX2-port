@@ -1,3 +1,3 @@
-cv_gather equ 0x99B0
-cv_bg equ 0x9A6C
-cv_ss equ 0x9D9C
+cv_gather equ 0x9A10
+cv_bg equ 0x9ACC
+cv_ss equ 0x9DFC

@@ -7,5 +7,5 @@ set ::log ""
 after time 36 { append ::log "mode=[peek 0xCD21] cnt=[peek 0xCD15] lvl=[peek 0xC303]\n" }
 if {[info exists ::env(CNT)]} { after time 37 { poke 0xCD15 $::env(CNT); if {[info exists ::env(MODE)]} { poke 0xCD21 $::env(MODE) } } }
 after time 38 { keymatrixup 5 0x40; keymatrixdown 8 0x20 }
-foreach t {45 60 75 90 110 130} { after time $t [list screenshot "D:/MSX/__work/_spacetaxi/msx2/build/shots/p_$t.png"] }
+foreach t {42 46 50 55 60 70 80 90 100 110 120 130} { after time $t [list screenshot "D:/MSX/__work/_spacetaxi/msx2/build/shots/p_$t.png"] }
 after time 131 { append ::log "end mode=[peek 0xCD21] cnt=[peek 0xCD15] lvl=[peek 0xC303]\n"; set f [open "D:/MSX/__work/_spacetaxi/msx2/build/peek.txt" w]; puts $f $::log; close $f; exit }

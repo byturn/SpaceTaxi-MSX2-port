@@ -179,11 +179,12 @@ snd_zero:
         ld bc,0
         ld de,0
         ret
-plat_wait_song:                 ; wait for the end of the song (one frame per call of plat_wait_vblank)
-        call plat_wait_vblank
+plat_wait_song:                 ; A = song: start it, then wait for the end (one frame per call of plat_wait_vblank)
+        call music_play
+.w:     call plat_wait_vblank
         ld a,(snd_playing)
         or a
-        jr nz,plat_wait_song
+        jr nz,.w
         ld hl,0x1706            ; the engine's routine ends with SID_INIT: the random generator's seeds ($7171 / $7172) start from voice 3's frequency again (the demo flights depend on it)
         ld (VARB + 0x71),hl     ; $7171 = 06, $7172 = 17
         jr snd_zero
@@ -797,9 +798,79 @@ k_load:                         ; the platform loader decides from the file name
         pop bc
         or a                    ; carry clear = no error
         ret
-k_getin:
-        xor a                   ; no key
+k_getin:                        ; the C64 keyboard buffer: one PETSCII code per key press (A = 0: none); the MSX matrix rows 0..8 are scanned, a held key is returned once
+        push bc
+        push de
+        push hl
+        in a,(0xAA)
+        and 0xF0
+        ld d,a                  ; D = the upper nibble of port C (kept)
+        or 6
+        out (0xAA),a
+        in a,(0xA9)
+        cpl
+        and 1                   ; SHIFT (row 6 bit 0)
+        ld (gk_sh),a
+        ld hl,gk_tab
+        ld b,0                  ; B = row
+.row:   ld a,d
+        or b
+        out (0xAA),a
+        in a,(0xA9)
+        cpl
+        ld c,a
+        ld e,8                  ; E = bits left in the row
+.bit:   srl c
+        jr nc,.no
+        ld a,(hl)
+        or a
+        jr nz,.got
+.no:    inc hl
+        dec e
+        jr nz,.bit
+        inc b
+        ld a,b
+        cp 9
+        jr nz,.row
+        xor a                   ; no key: the next press counts again
+        ld (gk_last),a
+        jr .end
+.got:   ld c,a
+        ld a,(gk_last)
+        cp c
+        ld a,0
+        jr z,.end               ; still held
+        ld a,c
+        ld (gk_last),a
+        cp '1'
+        jr nz,.end
+        ld a,(gk_sh)
+        or a
+        ld a,'1'
+        jr z,.end
+        ld a,'!'                ; SHIFT + 1
+.end:   push af
+        ld a,d
+        or 8
+        out (0xAA),a
+        pop af
+        pop hl
+        pop de
+        pop bc
+        or a
         ret
+gk_sh:  db 0
+gk_last: db 0
+gk_tab:                         ; PETSCII per matrix position (row * 8 + bit), 0 = no key
+        db '0','1','2','3','4','5','6','7'
+        db '8','9','-','=',0,0,0,0
+        db 0,0,',','.',0,0,'A','B'
+        db 'C','D','E','F','G','H','I','J'
+        db 'K','L','M','N','O','P','Q','R'
+        db 'S','T','U','V','W','X','Y','Z'
+        db 0,0,0,0,0,0,0,0
+        db 0,0,0,0,0,0x14,0,0x0D
+        db 0x20,0,0,0x14,0,0,0,0
 k_stop:
         ld a,0xFF
         or a                    ; Z clear: STOP not pressed

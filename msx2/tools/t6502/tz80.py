@@ -110,6 +110,7 @@ PATCH = {
     0x4741: (['pop hl', 'ld (EMB%d),hl      ; caller return address' % EMB_473C, 'call l_477A'], 0x4750),
     0x476D: (['ld hl,(EMB%d)' % EMB_473C, 'jp (hl)       ; back to the caller (was TXS + PHA/PHA/RTS)'], None),
     0x5D3D: (['ld a,0xEA', 'ld (ZP+0x11),a        ; drive check result: START_FLAG_2 ($16) + ZP $11 must be 0 (no drive in the port)', 'ret'], None),
+    0x5F40: (['ld a,(cheat_end)', 'or a', 'jr z,cz5f40', 'ld a,(VARB+0x011C)', 'or a', 'jr nz,cz5f40', 'xor a', 'ld (cheat_end),a', 'jp l_5A67     ; CTRL + Z: BONUS_SCREEN, the ending', '@cz5f40:', 'ld a,(VARB+0x0064)', 'inc a', 'dec a'], 0x5F43),
     0x5EB3: (['; drive check enable (STA $5CBD,X with X=$80 patches $5D3D): not needed, there is no drive'], 0x5EB6),
     0x62B3: (['jp plat_exit        ; was JMP ($A000): BASIC cold start'], None),
     # busy loops that poll the joystick without a frame wait (the C64 shows the screen by itself, here the screen is only refreshed by a frame sync):

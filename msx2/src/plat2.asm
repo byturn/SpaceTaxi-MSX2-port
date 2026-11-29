@@ -2381,6 +2381,7 @@ cheat_lv:
         ld e,a
         xor a
         ld (cheat_on),a
+        ld (cheat_end),a
         in a,(0xAA)             ; only with CTRL held (keyboard row 6 bit 1; players map the joystick buttons to Z, X, C ...)
         and 0xF0
         or 6
@@ -2419,11 +2420,20 @@ cheat_lv:
         add a,d
         sub 6                   ; row 2 bit d -> d - 6, row 3 -> d + 2 ...
         cp 25
-        jr nc,.nx               ; not a letter A..Y (other keys of the row, Z)
+        jr z,.ending            ; CTRL + Z
+        jr nc,.nx               ; not a letter A..Y (other keys of the row)
         ld e,a
         ld a,1
         ld (cheat_on),a         ; the level sprite set (SPRITES/x) of the engine's own level is wrong now: spr_lookup uses curlevel
         jr .out
+
+.ending:                        ; the unused cheat CTRL + Z: the ending; the main loop of the engine (patch at $5F40) jumps to its level exit dispatch with the level counter 25 and game mode 4
+        ld a,1
+        ld (cheat_end),a
+        ld a,e
+        pop de
+        pop bc
+        ret
 
 ; load_level: A = level index 0..24: decompress screen codes -> SCR, color dump -> COL, params + hook module block -> LVP
 load_level:
