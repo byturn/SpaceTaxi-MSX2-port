@@ -2906,14 +2906,11 @@ load_level:
         call bank_ldir
         ld a,(tmp0)             ; bank
         ld hl,(tmp0 + 1)        ; stream address
-        ld de,FBUF              ; the engine copies the level from C64 $7530.. (= FBUF, see maptab) to the screen itself
-        call rle_decode
+        ld de,FBUF              ; the engine copies the level from C64 $7530.. (= FBUF, see maptab) to the screen itself: screen codes + colours (2000 bytes, one stream)
+        call lz_decode
         ld a,(tmp0)
-        ld de,FBUF + 1000
-        call rle_decode
-        ld a,(tmp0)
-        ld de,LVP
-        call rle_decode
+        ld de,LVP               ; params + hook module
+        call lz_decode
         ; hook routine addresses: HOOKS bank table (2 bytes per level -> 6 words)
         ld a,(curlevel)
         ld l,a

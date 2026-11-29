@@ -255,33 +255,61 @@ bank_ldir:
         call setbank_p2
         ret
 
-; rle_decode: A = bank, HL = RLE stream, DE = destination.  Stream: 00 = end, 01..7F = n literal bytes, 80|n = byte repeated n times.
+; lz_decode: A = bank, HL = LZSS stream (tools/mkrom.py lzss), DE = destination (RAM).  Groups of 8 items behind a flag byte (MSB first): 1 = a literal byte, 0 = a match
+; (2 bytes: offset low, then offset high nibble << 4 | length - 3; 1..4095 back, 3..18 long); offset 0 ends the stream.
 ; Returns HL = after the stream, DE = after the output.  Page 2 is restored.
-rle_decode:
+lz_decode:
         ex af,af'
         ld a,(bank2)
         push af
         ex af,af'
         call setbank_p2
-.l:     ld a,(hl)
+        ld c,0                  ; C = the flag bits (a set bit behind the last flag is the sentinel); 0 = empty
+.bit:   sla c
+        jr nz,.have
+        ld c,(hl)               ; the next flag byte
         inc hl
-        or a
+        scf
+        rl c
+.have:  jr nc,.match
+        ld a,(hl)               ; a literal
+        inc hl
+        ld (de),a
+        inc de
+        jr .bit
+.match: ld a,(hl)
+        inc hl
+        ld b,(hl)
+        inc hl
+        push hl                 ; the stream
+        push bc                 ; the flag bits (C)
+        ld l,a                  ; HL = offset
+        ld a,b
+        rrca
+        rrca
+        rrca
+        rrca
+        and 15
+        ld h,a
+        or l
         jr z,.end
-        jp m,.rep
+        ld a,b
+        and 15
+        add a,3
+        ex de,hl                ; HL = destination, DE = offset
+        push hl
+        or a
+        sbc hl,de               ; HL = the bytes to copy
+        pop de                  ; DE = destination
         ld c,a
         ld b,0
         ldir
-        jr .l
-.rep:   and 0x7F
-        ld c,a
-        ld a,(hl)
-        inc hl
-.r:     ld (de),a
-        inc de
-        dec c
-        jr nz,.r
-        jr .l
-.end:   pop af
+        pop bc
+        pop hl
+        jr .bit
+.end:   pop bc
+        pop hl
+        pop af
         call setbank_p2
         ret
 

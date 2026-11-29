@@ -503,6 +503,66 @@ LEVEL_FIXES = [('U', 14, 23, 0x68)]
 
 
 # ---------------------------------------------------------------------------------------------- RLE
+def lzss(data):
+    """LZSS stream for lz_decode (core.asm): items in groups of 8 behind a flag byte (MSB first; 1 = literal byte, 0 = match); a match is 2 bytes: the offset low byte,
+    then (offset high nibble << 4) | (length - 3), offset 1..4095 back, length 3..18; a match with offset 0 ends the stream.  Greedy longest match."""
+    n = len(data)
+    chains = {}
+    items = []                              # ('L', byte) or ('M', offset, length)
+    i = 0
+    def add(pos):
+        if pos + 2 < n: chains.setdefault(data[pos:pos + 3], []).append(pos)
+    while i < n:
+        best, bo = 0, 0
+        if i + 2 < n:
+            for j in reversed(chains.get(data[i:i + 3], [])[-96:]):
+                if i - j > 4095: break
+                l = 3
+                while l < 18 and i + l < n and data[j + l] == data[i + l]: l += 1
+                if l > best: best, bo = l, i - j
+                if best == 18: break
+        if best >= 3:
+            items.append(('M', bo, best))
+            for k in range(best): add(i + k)
+            i += best
+        else:
+            items.append(('L', data[i]))
+            add(i)
+            i += 1
+    items.append(('M', 0, 3))               # the end marker (offset 0)
+    out = bytearray()
+    for g in range(0, len(items), 8):
+        grp = items[g:g + 8]
+        flags = 0
+        body = bytearray()
+        for k, it in enumerate(grp):
+            if it[0] == 'L':
+                flags |= 0x80 >> k
+                body.append(it[1])
+            else:
+                _, off, ln = it
+                body += bytes([off & 255, ((off >> 8) << 4) | (ln - 3)])
+        out.append(flags)
+        out += body
+    return bytes(out)
+
+
+def unlzss(s):
+    """the reference decoder (the Z80 lz_decode does the same)"""
+    out = bytearray()
+    i = 0
+    while True:
+        flags = s[i]; i += 1
+        for k in range(8):
+            if flags & (0x80 >> k):
+                out.append(s[i]); i += 1
+            else:
+                lo, hi = s[i], s[i + 1]; i += 2
+                off = lo | (hi >> 4) << 8
+                if off == 0: return bytes(out), i
+                for _ in range((hi & 15) + 3): out.append(out[-off])
+
+
 def rle(b):
     out = bytearray()
     i = 0
@@ -624,7 +684,7 @@ def main():
         col = open(os.path.join(DATA, 'level_%s.col' % L), 'rb').read()
         par = open(os.path.join(DATA, 'level_%s.par' % L), 'rb').read()
         tail = open(os.path.join(DATA, 'level_%s.tail' % L), 'rb').read()
-        recs.append(rle(scr) + rle(col) + rle(par + tail))
+        recs.append(lzss(scr + col) + lzss(par + tail))       # LZSS streams: screen codes + colours (-> FBUF), params + hook module (-> LVP)
     first = True
     cur = bytearray(3 * len(LEVELS))
     bank_no = 5
@@ -648,6 +708,7 @@ def main():
     add(open(os.path.join(BUILD, 'plat2.bin'), 'rb').read(), 'plat2')
     add(bytes(d4), 'data0')
     for k, b in enumerate(banks): add(b, 'levels%d' % k)
+    while len(rom) < 8 * BANK: add(b'', 'free')                # (the banks 8.. keep their numbers: BANK_SPR, BANK_COLL, BANK_SND)
     add(sprbank, 'sprites')
     add(collbank, 'collide')
     add(open(os.path.join(BUILD, 'snd.bin'), 'rb').read(), 'snd')
