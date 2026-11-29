@@ -2720,10 +2720,10 @@ pac_cb_save:
         ld (pac_blk),a
         cp 31
         jr nz,.s1
-        ld a,1                          ; no record: a completely blank block (32 bytes of FFh)
+        ld a,1                          ; no record: a completely blank block (256 bytes of FFh)
         ld (pac_blk),a
 .f1:    ld de,0
-        ld b,32
+        ld b,0                          ; the whole 256 byte block must be FFh (B = 0: 256 times)
 .f2:    push bc
         push de
         call pac_addr
