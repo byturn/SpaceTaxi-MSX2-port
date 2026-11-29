@@ -164,6 +164,9 @@ Hold **CTRL + Z** (the one unused letter) while a level loads (the game start in
 * Title: the credit line ("MSX2 Conversion ...", blue) is moved 3 dots right by `title_shift` (plat2) after the gaps are drawn.
 * Snowflake hazards (art/hazards.txt P0-P2, tools/flake.py) have a centre dot, arms from step 2.
 
+## Hand drawn glyphs
+* `art/glyph6_override.txt` (code + 8 rows of 6 characters, `#` = ink) replaces the automatic 8 -> 6 conversion of single glyph codes: `tools/mkrom.py` writes `src/glyphovr.inc` (`ovr_tab`), `plat2.asm` applies it after the initial conversion of the charset and after every single glyph conversion (`ovr_one`). Used for the soldier of level Y: the chest `$ED` carries a 5x5 iron cross enclosed by red (the original emblem is a swastika), `$F7` is the right arm.
+
 ## Testing notes
 * Glyphs with codes $E0..$FF (the soldier of level Y, ...) are converted by the graphics rules (`conv_gfx`), never by the text merge: ink that fits into 6 dots is cut out of the 8 dots unchanged (columns 1..6, else 0..5, else 2..7), 7 or 8 columns of ink are merged pairwise (cheapest pair, as the text rule but down to 6 instead of 5 dots). The PSG volume of a SID envelope level goes through `vol_tab` (round(15 * sqrt(level / 15))), not linearly.
 * The openMSX user data used by the scripts (`OPENMSX_USER_DATA=.../_a2sabotage/msx2/build/ud`) stores `master_volume 0`: pass `-command "set master_volume 80"` to hear anything. Run only ONE instance with sound at a time.

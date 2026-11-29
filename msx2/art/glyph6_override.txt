@@ -1,0 +1,21 @@
+# Hand drawn 6 dot glyphs that replace the automatic 8 -> 6 conversion of a C64 glyph code ('#' = ink, '.' = background; 6 characters per row, 8 rows).
+# Level Y soldier: the torso ($FE left shoulder, $ED chest, $F7 right arm).  The original chest emblem is replaced by a 5x5 iron cross (black), completely enclosed
+# by the red uniform: top row 0, bottom rows 6-7, left column 0 of $ED, right column 0 of $F7.
+[ED]
+######
+##...#
+#.#.#.
+#.....
+#.#.#.
+##...#
+######
+######
+[F7]
+####..
+#.##..
+#.##..
+#.##..
+#.##..
+#.##..
+#.##..
+#.##..

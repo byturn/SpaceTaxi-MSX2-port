@@ -57,6 +57,18 @@ def gen_tables():
         for c in (0, 1, 3, 4, 5, 7): v = (v << 1) | ((b >> (7 - c)) & 1)
         rs.append(v << 2)
     db(['db ' + ','.join('0x%02X' % rs[r + k] for k in range(16)) for r in range(0, 256, 16)], 'resamp.inc', 'RESAMP[b]: 8 C64 dots -> 6 MSX dots (coverage >= 0.5), bits 7-2')
+    ov, cur = [], None          # hand drawn 6 dot glyphs (art/glyph6_override.txt): [code] + 8 rows of 6 characters
+    for ln in open(os.path.join(ROOT, 'art', 'glyph6_override.txt'), encoding='utf-8'):
+        ln = ln.rstrip()
+        if not ln or ln.startswith('# ') or ln == '#': continue      # (rows may start with '#': only '# ' lines are comments)
+        if ln.startswith('['): cur = [int(ln[1:3], 16), []]; ov.append(cur)
+        else:
+            assert len(ln) == 6 and set(ln) <= set('#.'), ln
+            cur[1].append(sum((1 << (7 - i)) for i, ch in enumerate(ln) if ch == '#'))
+    assert all(len(r) == 8 for _, r in ov)
+    with open(os.path.join(SRC, 'glyphovr.inc'), 'w') as f:
+        f.write('; hand drawn 6 dot glyphs that replace the converted ones: code + 8 rows (bits 7-2)' + chr(10) + 'OVR_N equ %d' % len(ov) + chr(10) + 'ovr_tab:' + chr(10))
+        for c, r in ov: f.write('        db 0x%02X,%s' % (c, ','.join('0x%02X' % x for x in r)) + chr(10))
     ct = []
     for off in range(1000):
         cy, cx = divmod(off, 40)

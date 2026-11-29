@@ -1247,6 +1247,30 @@ chr_init:
         ex de,hl
         pop bc
         djnz .cg
+        ld hl,ovr_tab           ; the hand drawn glyphs replace the converted ones
+        ld b,OVR_N
+.ov:    ld a,(hl)
+        inc hl
+        push hl
+        push bc
+        ld l,a
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld de,CH6
+        add hl,de
+        ex de,hl
+        pop bc
+        pop hl
+        ld c,8
+.oc:    ld a,(hl)
+        ld (de),a
+        inc hl
+        inc de
+        dec c
+        jr nz,.oc
+        djnz .ov
         ld hl,DIRTYMAP          ; the first frame sync draws everything
         ld de,DIRTYMAP + 1
         ld bc,124
@@ -2236,7 +2260,34 @@ chr_conv_one:                   ; convert glyph chr_cur
         xor a
         ld (conv_gfx),a
         ld a,(chr_cur)
+        call ovr_one
+        ld a,(chr_cur)
         jp atlas_inval
+
+; ovr_one: A = glyph code: when a hand drawn 6 dot image exists for it (ovr_tab), it replaces the converted one in CH6
+ovr_one:
+        ld hl,ovr_tab
+        ld b,OVR_N
+.l:     cp (hl)
+        jr z,.hit
+        ld de,9
+        add hl,de
+        djnz .l
+        ret
+.hit:   inc hl
+        push hl
+        ld l,a
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld de,CH6
+        add hl,de
+        ex de,hl
+        pop hl
+        ld bc,8
+        ldir
+        ret
 
 ; conv_cached: HL = source glyph (8 rows), DE = destination: conv_glyph with a small cache of recent conversions (animated glyphs alternate between a few shapes)
 conv_cached:
@@ -4006,7 +4057,8 @@ PAIRTAB:
         include "pairtab.inc"           ; 64 bytes: [c64 color * 4 + pair] = two dots in the msx colour index
         ALIGN 256
 RESAMP:
-        include "resamp.inc"            ; 256 bytes: 8 dots -> 6 dots
+        include "resamp.inc"
+        include "glyphovr.inc"          ; hand drawn 6 dot glyphs (art/glyph6_override.txt): OVR_N entries of code + 8 rows            ; 256 bytes: 8 dots -> 6 dots
 pal_tab:
         include "pal.inc"               ; 16 x (R<<4|B, G) in msx colour order
 celltab:
