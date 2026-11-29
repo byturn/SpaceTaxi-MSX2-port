@@ -8,10 +8,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 't65
 
 
 def area_row(b):
-    """graphics (terrain, borders): 8 -> 6 dots by dropping source columns 2 and 5 (0-based, mirror symmetric): a diagonal then keeps a regular
+    """graphics (terrain, borders): 8 -> 6 dots by dropping source columns 2 and 6 (0-based, the 3rd and 7th pixel): a diagonal then keeps a regular
     step (one skipped column every third dot) instead of the big jump that dropping the two centre columns makes."""
     v = 0
-    for c in (0, 1, 3, 4, 6, 7):
+    for c in (0, 1, 3, 4, 5, 7):
         v = (v << 1) | ((b >> (7 - c)) & 1)
     return v << 2
 
