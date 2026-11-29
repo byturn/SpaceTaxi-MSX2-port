@@ -165,7 +165,7 @@ Hold **CTRL + Z** (the one unused letter) while a level loads (the game start in
 * Snowflake hazards (art/hazards.txt P0-P2, tools/flake.py) have a centre dot, arms from step 2.
 
 ## Testing notes
-* Glyphs with codes $E0..$FF (the soldier of level Y, ...) are always converted by the graphics rule (`conv_gfx`), never by the text merge. The PSG volume of a SID envelope level goes through `vol_tab` (round(15 * sqrt(level / 15))), not linearly.
+* Glyphs with codes $E0..$FF (the soldier of level Y, ...) are converted by the graphics rules (`conv_gfx`), never by the text merge: ink that fits into 6 dots is cut out of the 8 dots unchanged (columns 1..6, else 0..5, else 2..7), 7 or 8 columns of ink are merged pairwise (cheapest pair, as the text rule but down to 6 instead of 5 dots). The PSG volume of a SID envelope level goes through `vol_tab` (round(15 * sqrt(level / 15))), not linearly.
 * The openMSX user data used by the scripts (`OPENMSX_USER_DATA=.../_a2sabotage/msx2/build/ud`) stores `master_volume 0`: pass `-command "set master_volume 80"` to hear anything. Run only ONE instance with sound at a time.
 * Run long scenarios (the ending takes about 130 s emulated) in the background; screenshots per level: `tools/lvshots.sh`.
 * Frame rate: the engine loop waits two VBLANKs per iteration, so the game logic runs at 30 fps on a 60 Hz VDP and 25 fps on 50 Hz (like the C64 NTSC / PAL); `pal_pal` selects the music tick rate.

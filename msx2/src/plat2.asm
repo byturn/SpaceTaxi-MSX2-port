@@ -1344,7 +1344,57 @@ conv_core:
         pop hl                  ; source rows
         ld a,(conv_gfx)
         or a
-        jr nz,.graph            ; codes $E0..$FF (level graphics such as the soldier of level Y): never merged like text
+        jr z,.ntg
+        push hl                 ; codes $E0..$FF (level graphics such as the soldier of level Y): never merged like text; ink that fits into 6 dots is
+        ld b,8                  ; cut out of the 8 dots as it is (columns 1..6, else 0..5, else 2..7), only wider ink is resampled
+        xor a
+.ink:   or (hl)
+        inc hl
+        djnz .ink
+        pop hl
+        ld c,a                  ; C = columns with ink
+        and 0x81
+        ld a,1                  ; (the flags stay from AND) shift 1: columns 1..6
+        jr z,.win
+        ld a,c
+        and 0x03
+        ld a,0                  ; shift 0: columns 0..5
+        jr z,.win
+        ld a,c
+        and 0xC0
+        ld a,2                  ; shift 2: columns 2..7
+        jr nz,.text             ; 7 or 8 columns of ink: the cheapest neighbour columns are merged until 6 are left (limit 6 for graphics, 5 for text)
+.win:   pop de
+        ld b,8
+        or a
+        jr z,.w0
+        cp 2
+        jr z,.w2
+.w1:    ld a,(hl)
+        inc hl
+        add a,a
+        and 0xFC
+        ld (de),a
+        inc de
+        djnz .w1
+        ret
+.w2:    ld a,(hl)
+        inc hl
+        add a,a
+        add a,a
+        and 0xFC
+        ld (de),a
+        inc de
+        djnz .w2
+        ret
+.w0:    ld a,(hl)
+        inc hl
+        and 0xFC
+        ld (de),a
+        inc de
+        djnz .w0
+        ret
+.ntg:
         ld a,(gcols)
         or a
         jr z,.text
@@ -1391,6 +1441,9 @@ conv_core:
         sub c
         inc a
         ld (gw),a               ; width
+        ld a,(conv_gfx)
+        or a
+        jr nz,.wide             ; graphics: no right edge / slope rule here
         ld a,(gcols + 7)
         or a
         jr z,.wide
@@ -1419,8 +1472,11 @@ conv_core:
         ld c,a
         ld b,0
         ldir                    ; gink = ink columns
-.mg:    ld a,(gw)
-        cp 5
+.mg:    ld a,(conv_gfx)         ; widest result: 6 dots for graphics, 5 for text
+        add a,5
+        ld b,a
+        ld a,(gw)
+        cp b
         jr z,.placed
         jr c,.lt5
         call best_merge         ; width > 5: merge the cheapest pair, nearest the centre
