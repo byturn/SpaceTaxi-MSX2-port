@@ -60,7 +60,27 @@ snd_init:
         out (PSG_A),a
         xor a
         out (PSG_D),a
+        ld hl,opll_tr_src               ; the OPLL: a RAM trampoline that runs routines of the OPLL bank, then the detection
+        ld de,OPLL_TR
+        ld bc,15
+        ldir
+        xor a
+        ld (opll_on),a
+        ld hl,0x8000
+        call OPLL_TR
         ret
+
+; the trampoline (assembled for its place in RAM): page 2 switches to the OPLL bank, HL = the routine, and back to this bank
+opll_tr_src:
+        DISP OPLL_TR
+        ld a,BANK_OPLL
+        ld (BANK_REG_P2),a
+        call .j
+        ld a,BANK_SND
+        ld (BANK_REG_P2),a
+        ret
+.j:     jp (hl)
+        ENT
 
 snd_update:
         push ix
@@ -389,7 +409,13 @@ snd_tick:
         jr .t
 .sv:    ld (mus_acc),a
         jr .u
-.t:     call mus_step
+.t:     ld a,(opll_on)
+        or a
+        jr z,.pm
+        ld hl,0x8006                    ; the OPLL bank: one tick
+        call OPLL_TR
+        jr .u
+.pm:    call mus_step
 .u:     jp snd_update
 
 mus_step:
@@ -429,7 +455,14 @@ mus_step:
         jr v3_init
 
 snd_play:
-        ld a,(snd_song)
+        ld a,(opll_on)
+        or a
+        jr z,.psg
+        xor a
+        ld (mus_acc),a
+        ld hl,0x8003                    ; the OPLL bank plays the song snd_song
+        jp OPLL_TR
+.psg:   ld a,(snd_song)
         and 7
         add a,a
         ld l,a
@@ -461,7 +494,12 @@ mus_step_first:
         jp mus_step.fire
 
 snd_stop:
-        xor a
+        ld a,(opll_on)
+        or a
+        jr z,.ps
+        ld hl,0x8009                    ; OPLL: key off
+        call OPLL_TR
+.ps:    xor a
         ld (snd_playing),a
         ld hl,SID + 4                   ; gates off
         res 0,(hl)
