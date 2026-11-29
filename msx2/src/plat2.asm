@@ -2480,6 +2480,12 @@ sprite_init:
         ld a,1                  ; colour tables: colour 1 (colour id 0 = a hidden plane: with an all transparent table the VDP skips the planes after it)
         ld b,14
         call vdp_reg
+        ld hl,SPR_ATTR          ; the whole attribute table once (the planes above SAT_PLANES are never touched again: all hidden)
+        call vdp_waddr
+        ld hl,SATTR
+        ld b,128
+        ld c,VDP_D
+        otir
         ld hl,SPR_COL
         call vdp_waddr
         ld bc,0x0200
@@ -2707,13 +2713,29 @@ update_sprites:
         ld (hl),0
         ldir
 .wsame:
-        ld hl,SATTR
-        ld b,32
-.pf:    ld (hl),0xD9
-        inc hl
-        inc hl
-        inc hl
-        inc hl
+        ld hl,SATTR             ; hide the planes in use (the unused planes above SAT_PLANES stay hidden; SATTR is page aligned: INC L)
+        ld a,0xD9
+        ld b,SAT_PLANES / 4
+.pf:    ld (hl),a
+        inc l
+        inc l
+        inc l
+        inc l
+        ld (hl),a
+        inc l
+        inc l
+        inc l
+        inc l
+        ld (hl),a
+        inc l
+        inc l
+        inc l
+        inc l
+        ld (hl),a
+        inc l
+        inc l
+        inc l
+        inc l
         djnz .pf
 .slot:  ld a,(spr_slot)
         ld e,a
@@ -2981,7 +3003,7 @@ update_sprites:
         ld hl,SPR_ATTR
         call vdp_waddr
         ld hl,SATTR
-        ld b,128
+        ld b,SAT_PLANES * 4
         ld c,VDP_D
         otir
         ret

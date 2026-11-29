@@ -173,3 +173,4 @@ lz_cur          equ SPRRAM + 0xCA       ; 3 bytes: the glyph code each of $91, $
 lz_k            equ SPRRAM + 0xCD
 LZSRC           equ DQ + 0x80           ; 8 shapes x 8 bytes (the dirty queue is free while a level runs)
 lz_done         equ SPRRAM + 0xCE       ; level H: the laser columns were already looked at in this chr_update
+SAT_PLANES      equ 24                  ; planes the frame sync writes and uploads: the game's 20, the panel's 2, the barrier's 2 (a multiple of 4)
