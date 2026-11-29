@@ -143,14 +143,6 @@ PNL_Y           equ 183                 ; sprite y of cell row 23 (line 184); ro
 logo_col        equ 0xC1DF              ; colour of the title logo (C64 colour; bit 7 = changed, the palette entry LOGO_PAL still has to follow)
 bar_tog         equ 0xC1DE              ; the barrier glyph animation is shown every second step only
 LOGO_PAL        equ 13                  ; palette entry (= C64 colour 13, unused on the title) that carries the logo colour
-BANK_OPLL       equ 11                  ; BGM on the OPLL: driver and the songs as OPLL register writes (opll.asm)
-OPLL_TR         equ 0xF2A0              ; RAM trampoline (15 bytes) that runs a routine of the OPLL bank: sound bank code runs in page 2 and cannot switch page 2 itself
-opll_on         equ 0xF2B2              ; 1 = an OPLL was found at boot: the songs play on it (the PSG stays silent)
-opll_ptr        equ 0xF2B3              ; word: next record of the song
-opll_cnt        equ 0xF2B5              ; ticks until it
-opll_slot       equ 0xF2B6
-opll_try        equ 0xF2B7              ; slot being tested
-opll_pac        equ 0xF2B8              ; 1 = the OPLL is an FM-PAC (I/O enable through 7FF6h)
 BANK_SND        equ 10                  ; sound: SID shadow -> PSG (snd.asm)
 GCID            equ 0xF2C0              ; glyph cell cache (plat2.asm gc_cells): glyph ids of 4 entries (0FFh = free)
 GCN             equ 0xF2C4              ; cells of each entry (0FFh = stale, 0FEh = more than 6: not listed)
