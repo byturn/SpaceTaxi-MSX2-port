@@ -6,5 +6,5 @@ after time 31 { keymatrixup 6 2; keymatrixup $::env(ROW) $::env(MASK) }
 set ::log {}
 proc lg {name} { lappend ::log "[format %.5f [machine_info time]] $name" }
 proc b {addr name} { debug set_bp $addr {[peek 0xC300]==3} "lg $name" }
-after time 40 { b 0x8273 S; b 0x929F spr; b 0x964D panel; b 0x9753 gate; b 0x8BEF chr; b 0x89A0 wave; b 0x8574 flush; b 0x95EB muse }
+after time 40 { b 0x8300 S; b 0x93A2 spr; b 0x974D panel; b 0x9853 gate; b 0x8CF2 chr; b 0x8AA3 wave; b 0x8608 flush; b 0x96EE muse }
 after time 41 { set f [open "D:/MSX/__work/_spacetaxi/msx2/build/syncprof_$::env(LV).txt" w]; foreach l $::log { puts $f $l }; close $f; exit }

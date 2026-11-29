@@ -866,6 +866,8 @@ flush_dirty:                    ; draw the cells flagged in DIRTYMAP (the queue 
         or (hl)
         ld hl,fd_pend
         or (hl)
+        ld hl,dq_n
+        or (hl)
         ret z
         ld a,2                  ; status register 2 (command executing flag) is read while cells are copied
         out (VDP_C),a
@@ -885,11 +887,15 @@ flush_dirty:                    ; draw the cells flagged in DIRTYMAP (the queue 
         ld a,(dq_full)          ; the dirty queue holds every flagged cell (no overflow, nothing left over): walk it instead of the bitmap
         ld hl,fd_pend
         or (hl)
-        jr nz,.bmp
+        jp nz,.bmp
         ld a,(dq_n)
         or a
         jr z,.qend
-        ld b,a
+        cp QBUD                 ; at most QBUD cells per frame sync: a burst of cells is spread over several frames (the frame time of the engine and the rest of the sync stays even)
+        jr c,.qb
+        ld a,QBUD
+.qb:    ld b,a
+        ld (fd_qn),a
         ld hl,DQ
 .ql:    ld e,(hl)
         inc hl
@@ -936,9 +942,32 @@ flush_dirty:                    ; draw the cells flagged in DIRTYMAP (the queue 
         pop bc
         pop hl
         djnz .ql
-.qend:  xor a
+.qend:  ld a,(fd_qn)             ; the cells that did not fit stay queued (their bits are still flagged)
+        ld c,a
+        ld a,(dq_n)
+        sub c
+        ld (dq_n),a
+        jr z,.q0
+        add a,a                 ; the remaining entries move to the start of the queue
+        ld c,a
+        ld b,0
+        ld hl,DQ + QBUD * 2
+        ld de,DQ
+        ldir
+.q0:    xor a
+        ld (fd_qn),a
         ld (fd_pend),a
-        jp .done
+        call title_gaps
+.dq:    in a,(VDP_C)
+        rrca
+        jr c,.dq
+        xor a
+        out (VDP_C),a
+        ld a,0x8F
+        out (VDP_C),a
+        ld hl,0
+        ld (dirty_cnt),hl
+        ret
 .bmp:   ld hl,(dirty_cnt)
         ld de,500
         or a
