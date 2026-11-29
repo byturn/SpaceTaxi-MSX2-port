@@ -47,6 +47,14 @@ EXT = {
 EMB_473C = [k for k, (a, b) in enumerate(EMB) if a == 0x473C][0]
 # hand-patched code spans: start -> (z80 lines, continue at address or None = end of flow)
 PATCH = {
+    # fn_42BC: copy ($61) -> ($63), the count in $65/$66 (0 = 65536), forward byte by byte: LDIR; into the screen / colour RAM only the bytes that change are written and flagged
+    0x42BC: (['exx',
+              'ld hl,(ZP+0x61)', 'call mapp', 'push hl', 'ld hl,(ZP+0x63)', 'call mapp', 'ex de,hl', 'pop hl', 'ld bc,(ZP+0x65)',
+              'ld a,d', 'sub SCR >> 8', 'cp 4', 'jr c,cp42bc', 'ld a,d', 'sub COL >> 8', 'cp 4', 'jr c,cp42bc',
+              'ldir', 'jr cd42bc',
+              '@cp42bc:', 'ld a,(de)', 'cp (hl)', 'jr z,cs42bc', 'ld a,(hl)', 'ld (de),a', 'ex de,hl', 'call dirty_hl', 'ex de,hl',
+              '@cs42bc:', 'inc hl', 'inc de', 'dec bc', 'ld a,b', 'or c', 'jr nz,cp42bc',
+              '@cd42bc:', 'xor a', 'ld (ZP+0x65),a', 'ld (ZP+0x66),a', 'exx', 'ld e,0', 'ret'], None),
     # ---- native versions of the engine's busiest small routines (the translated registers: X = BC with B = 0, Y = DE with D = 0, A; the alternate set is free)
     # FUN_4293: the sprite shadow ($71A7 positions, $719F colours, $7197 pointers, $718D X bit 8, $7196 enable) -> the VIC registers / sprite pointers
     0x4293: (['exx',
@@ -83,9 +91,9 @@ PATCH = {
               'ld hl,(ZP+0x68)', 'call mapp', 'ld a,(VARB+0x00B8)', 'ld e,a', 'ld d,0', 'add hl,de', 'ex de,hl',
               'pop hl',
               'ld a,(VARB+0x00BB)', 'ld ixh,a', 'ld a,(VARB+0x00BC)', 'ld ixl,a', 'ld b,0',
-              '@ps41c2:', 'ld a,(de)', 'cp 6', 'jr c,pe41c2', 'and ixh', 'or ixl', 'ld (hl),a', 'call dirty_hl', 'inc hl', 'inc de', 'inc b', 'jr ps41c2',
+              '@ps41c2:', 'ld a,(de)', 'cp 6', 'jr c,pe41c2', 'and ixh', 'or ixl', 'cp (hl)', 'jr z,pz41c2', 'ld (hl),a', 'call dirty_hl', '@pz41c2:', 'inc hl', 'inc de', 'inc b', 'jr ps41c2',
               '@pe41c2:', "ex af,af'", 'ld a,b', 'ld (VARB+0x00BA),a', 'ld hl,VARB+0x00B8', 'add a,(hl)', 'ld (ZP+0x65),a', 'ld a,b', 'or a', 'jr z,pf41c2',
-              'pop hl', 'ld a,(ZP+0x6A)', 'ld c,a', '@pc41c2:', 'ld a,c', 'ld (hl),a', 'call dirty_hl', 'inc hl', 'djnz pc41c2', 'jr pg41c2',
+              'pop hl', 'ld a,(ZP+0x6A)', 'ld c,a', '@pc41c2:', 'ld a,c', 'cp (hl)', 'jr z,pd41c2', 'ld (hl),a', 'call dirty_hl', '@pd41c2:', 'inc hl', 'djnz pc41c2', 'jr pg41c2',
               '@pf41c2:', 'pop hl',
               '@pg41c2:', "ex af,af'", 'exx', 'ld c,0', 'ld hl,ZP+0x65', 'ld e,(hl)', 'ret'], None),
     # FUN_63d0 (the barrier glyph $67 rotates one dot per call, once per engine iteration): every second call only, the animation runs at half speed (less redrawing / conversion work)
