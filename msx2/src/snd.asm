@@ -210,7 +210,7 @@ snd_update:
         or l
         jr nz,.hz
         ld b,0
-        jr .write
+        jp .write
 .hz:    ld a,l
         cp (ix+3)
         jr nz,.nd
@@ -249,7 +249,19 @@ snd_update:
         ld a,h
         or l
         jr z,.write
+        ld a,l                          ; the division is only repeated when the frequency changed
+        cp (ix+3)
+        jr nz,.nnd
+        ld a,h
+        cp (ix+4)
+        jr z,.ncached
+.nnd:   ld (ix+3),l
+        ld (ix+4),h
         call divk
+        ld (ix+5),l
+        ld (ix+6),h
+.ncached:ld l,(ix+5)
+        ld h,(ix+6)
         add hl,hl                       ; noise period = period / 64, 1..31
         add hl,hl
         ld a,h
