@@ -57,22 +57,32 @@ def save(name, x, fs=FS):
     w = wave.open(os.path.join(OUT, name), 'wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(44100)
     w.writeframes((y * 32767).astype('<i2').tobytes()); w.close()
 
+PHRASES = {'hey_taxi': ['H', 'T'], 'pad3_please': ['P', '3', '!'], 'up_please': ['U', '!']}      # (guesses of the in game phrases: the letters are the word codes)
+
+def phrase(words, names, gap=0.12):
+    xs = []
+    for k, ch in enumerate(names):
+        xs.append(render(words[ord(ch)]))
+        if k < len(names) - 1: xs.append(np.full(int(gap * FS), xs[-1][-1]))
+    return np.concatenate(xs)
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     words = streams()
-    sel = [int(a, 16) for a in sys.argv[1:]] or [0x50, 0x21, 0x36]
+    args = sys.argv[1:] or ['50', '21', '36']
     lv, pairs = psg_levels()
-    for wid in sel:
-        x = render(words[wid])
-        save('%02X_raw.wav' % wid, x)
+    for arg in args:
+        if arg in PHRASES: wid, x = arg, phrase(words, PHRASES[arg])
+        else: wid = '%02X' % int(arg, 16); x = render(words[int(arg, 16)])
+        save('%s_raw.wav' % wid, x)
         for fc in (1500, 2500, 3500):
             y = lowpass(x, fc)
-            save('%02X_lp%d.wav' % (wid, fc), y)
+            save('%s_lp%d.wav' % (wid, fc), y)
         y = lowpass(x, 2500)
         dec = y[::round(FS / 8000)]                    # ~8 kHz
         t = 0.5 + 0.5 * dec / max(1e-9, np.abs(dec).max())   # 0..1 amplitude (DC offset 0.5)
         q = lv[np.abs(lv[None, :] - t[:, None]).argmin(axis=1)]
-        save('%02X_psg2ch_2500.wav' % wid, q - q.mean(), fs=FS / round(FS / 8000))
-        print('word %02X: %.2f s, levels used %d' % (wid, len(x) / FS, len(set(q.round(5)))))
+        save('%s_psg2ch_2500.wav' % wid, q - q.mean(), fs=FS / round(FS / 8000))
+        print('%s: %.2f s, levels used %d' % (wid, len(x) / FS, len(set(q.round(5)))))
     print('written to', os.path.abspath(OUT))
 main()
