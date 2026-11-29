@@ -985,6 +985,10 @@ flush_dirty:                    ; draw the cells flagged in DIRTYMAP (the queue 
         jr c,.bud
         call gc_clear           ; the screen was (re)loaded: no cached cell lists
         call pages_decide       ; a full redraw: decide how the screen is shown
+        ld a,(pages_on)         ; dc_mode was made before the decision: page mode needs the long path of draw_cell (the cells go to every page)
+        ld hl,dc_mode
+        or (hl)
+        ld (hl),a
         ld hl,1000
 .bud:   ld (fd_bud),hl
         ld hl,DIRTYMAP
