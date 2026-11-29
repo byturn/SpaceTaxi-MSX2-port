@@ -2235,6 +2235,19 @@ spr_lookup:
 .sfound:
         ld a,c
         ld (spr_set),a
+        ld hl,0                 ; hzbase: the level's row of the hazard pointer map (0 = none)
+        or a
+        jr z,.hb
+        dec a
+        ld l,a
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld de,hazmap
+        add hl,de
+.hb:    ld (hzbase),hl
         ld hl,SKEY              ; force the explosion slots to reload their frames
         ld de,SKEY + 1
         ld bc,15
@@ -2933,35 +2946,24 @@ update_sprites:
         ld hl,SCR + 0x3F8       ; sprite pointer
         add hl,de
         ld a,(hl)
-        cp 0xDB                 ; MUSE letters: drawn into the background, no sprite
+        cp 0xDB                 ; MUSE letters ($DB, $DE..$E1): drawn into the background, no sprite
         jp z,.muse
         cp 0xDE
-        jp z,.muse
-        cp 0xDF
-        jp z,.muse
-        cp 0xE0
-        jp z,.muse
-        cp 0xE1
-        jp z,.muse
-        cp 0x80
+        jr c,.nmu
+        cp 0xE2
+        jp c,.muse
+.nmu:   cp 0x80
         jr c,.norm
         cp 0x90
         jr nc,.norm
         sub 0x80                ; hazard pointer: frame index in the level's set
         ld e,a
-        ld a,(spr_set)
-        or a
+        ld d,0
+        ld hl,(hzbase)          ; hazmap + (set - 1) * 32 (0 = no set)
+        ld a,h
+        or l
         jp z,.off
-        dec a
-        add a,a
-        add a,a
-        add a,a
-        add a,a
-        add a,e
-        ld l,a
-        ld h,0
-        add hl,hl
-        ld de,hazmap
+        add hl,de
         add hl,de
         jr .rec
 .norm:  ld l,a
