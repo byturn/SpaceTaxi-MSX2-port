@@ -1363,7 +1363,7 @@ conv_core:
         ld a,c
         and 0xC0
         ld a,2                  ; shift 2: columns 2..7
-        jr nz,.text             ; 7 or 8 columns of ink: the cheapest neighbour columns are merged until 6 are left (limit 6 for graphics, 5 for text)
+        jr nz,.wd               ; 7 or 8 columns of ink
 .win:   pop de
         ld b,8
         or a
@@ -1394,6 +1394,31 @@ conv_core:
         inc de
         djnz .w0
         ret
+.wd:    bit 0,c                 ; 7 columns of ink: the edge column with fewer dots is cut off; 8 columns: the cheapest neighbours are merged (limit 6 for graphics, 5 for text)
+        jr nz,.wd1
+        ld a,(gcols + 6)        ; ink in columns 0..6: shift 1 loses column 0, shift 0 loses column 6
+        call popcount
+        ld e,a
+        ld a,(gcols)
+        call popcount
+        cp e
+        ld a,1
+        jr c,.win
+        jr z,.win
+        xor a
+        jr .win
+.wd1:   bit 7,c
+        jr nz,.text             ; all 8 columns
+        ld a,(gcols + 7)        ; ink in columns 1..7: shift 1 loses column 7, shift 2 loses column 1
+        call popcount
+        ld e,a
+        ld a,(gcols + 1)
+        call popcount
+        cp e
+        ld a,2
+        jr c,.win
+        ld a,1
+        jr .win
 .ntg:
         ld a,(gcols)
         or a
