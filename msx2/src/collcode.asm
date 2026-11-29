@@ -25,13 +25,11 @@ cv_gather:
         ld ix,CVT
         ld b,0
 .s:     ld (ix+0),0
+        ld h,CBIT >> 8          ; CBIT is page aligned: HL = the bit of the sprite
+        ld l,b
         ld a,(VIC + 0x15)
-        ld c,b
-        inc c
-.sh:    rrca
-        dec c
-        jr nz,.sh
-        jp nc,.next
+        and (hl)
+        jp z,.next
         ld hl,SCR + 0x3F8       ; sprite pointer -> shape
         ld e,b
         ld d,0
@@ -83,14 +81,12 @@ cv_gather:
         ld e,(hl)
         inc hl
         ld c,(hl)               ; C = Y
+        ld h,CBIT >> 8
+        ld l,b
         ld a,(VIC + 0x10)
-        ld d,b
-        inc d
-.mb:    rrca
-        dec d
-        jr nz,.mb
+        and (hl)
         ld d,0
-        jr nc,.nm
+        jr z,.nm
         inc d
 .nm:    ld hl,-24
         add hl,de               ; HL = X - 24
@@ -439,12 +435,25 @@ cv_row: ld hl,(cv_rowp)         ; row mask -> 24 dot window (W2 W1 W0) shifted b
         ld a,(cv_off)
         or a
         jr z,.ns
+        dec a                   ; the window (b c d) = the 16 bit mask shifted right by cv_off dots: byte tables (page pair of the shift)
+        add a,a
+        add a,SHT >> 8
+        ld h,a
+        ld l,b
+        ld a,(hl)               ; b >> k
         ld e,a
-.sr:    srl b
-        rr c
-        rr d
-        dec e
-        jr nz,.sr
+        inc h
+        ld a,(hl)               ; b << (8 - k)
+        ld d,a
+        ld l,c
+        ld a,(hl)               ; c << (8 - k) = the new low byte
+        ld b,a
+        dec h
+        ld a,(hl)               ; c >> k
+        or d
+        ld c,a
+        ld d,b
+        ld b,e
 .ns:    ld a,b                  ; the 6 dots of the cells (bits 7-2)
         and 0xFC
         ld (rowA),a

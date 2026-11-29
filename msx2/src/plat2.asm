@@ -2223,12 +2223,12 @@ load_level:
         xor a
         ld (anim_pal),a
         ld a,e
-        ld c,1                  ; background collision: the taxi only, except in levels F and P whose hooks look at every sprite bit
+        ld c,1                  ; background collision: the taxi only, except in levels F and P whose hooks look at the bits of the slots 3..7
         cp 5
         jr z,.sball
         cp 15
         jr nz,.sbset
-.sball: ld c,0xFF
+.sball: ld c,0xF9                ; the taxi (bit 0) and the hazards of the slots 3..7 (the hooks of F and P look at those bits only, not at the passenger / slot 2)
 .sbset: ld a,c
         ld (cv_sbm),a
         ld a,e

@@ -1,1 +1,1 @@
-COLL_ORG equ 0x8EF0
+COLL_ORG equ 0x99B0

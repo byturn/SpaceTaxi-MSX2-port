@@ -3,3 +3,5 @@ ptrcol equ 0x8000
 hazcol equ 0x8200
 DIV6Q equ 0x8340
 DIV6R equ 0x8442
+SHT equ 0x8600
+CBIT equ 0x9000
