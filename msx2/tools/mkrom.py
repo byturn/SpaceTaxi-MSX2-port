@@ -441,6 +441,11 @@ def gen_muse():
 
 
 
+# level data corrections: (level, row, column, screen code).  SHIFT-O-RAMA (U): the disk image has a stray $23 in the middle of a blue hexagon (row 14, column 23) where
+# every other hexagon has $68; the original game shows no such cell.
+LEVEL_FIXES = [('U', 14, 23, 0x68)]
+
+
 # ---------------------------------------------------------------------------------------------- RLE
 def rle(b):
     out = bytearray()
@@ -554,7 +559,11 @@ def main():
     base = 0x8000 + 3 * len(LEVELS)
     recs = []
     for L in LEVELS:
-        scr = open(os.path.join(DATA, 'level_%s.scr' % L), 'rb').read()
+        scr = bytearray(open(os.path.join(DATA, 'level_%s.scr' % L), 'rb').read())
+        for (fl, fr, fc, fv) in LEVEL_FIXES:       # cells of the disk image's level data that are corrected (see LEVEL_FIXES)
+            if fl == L and scr[fr * 40 + fc] != fv:
+                scr[fr * 40 + fc] = fv
+        scr = bytes(scr)
         col = open(os.path.join(DATA, 'level_%s.col' % L), 'rb').read()
         par = open(os.path.join(DATA, 'level_%s.par' % L), 'rb').read()
         tail = open(os.path.join(DATA, 'level_%s.tail' % L), 'rb').read()

@@ -791,7 +791,64 @@ flush_dirty:                    ; draw the cells flagged in DIRTYMAP (the queue 
         ld a,0x8F
         out (VDP_C),a
         call title_update
-        ld hl,(dirty_cnt)
+        ld a,(dq_full)          ; the dirty queue holds every flagged cell (no overflow, nothing left over): walk it instead of the bitmap
+        ld hl,fd_pend
+        or (hl)
+        jr nz,.bmp
+        ld a,(dq_n)
+        or a
+        jr z,.qend
+        ld b,a
+        ld hl,DQ
+.ql:    ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        push hl
+        push bc
+        push de
+        ld a,e                  ; clear the cell's bit in DIRTYMAP
+        and 7
+        or dbit & 0xFF
+        ld l,a
+        ld h,dbit >> 8
+        ld a,(hl)
+        cpl
+        ld c,a
+        ld a,e
+        rrca
+        rrca
+        rrca
+        and 0x1F
+        ld b,a
+        ld a,d
+        rrca
+        rrca
+        rrca
+        and 0x60
+        or b
+        ld l,a
+        ld h,DIRTYMAP >> 8
+        ld a,(hl)
+        and c
+        ld (hl),a
+        pop de
+        ld a,d
+        cp 3
+        jr c,.qn
+        ld a,e
+        cp 0x48                 ; (the publisher logo check, see below)
+        jr c,.qn
+        xor a
+        ld (muse_drawn),a
+.qn:    call draw_cell
+        pop bc
+        pop hl
+        djnz .ql
+.qend:  xor a
+        ld (fd_pend),a
+        jp .done
+.bmp:   ld hl,(dirty_cnt)
         ld de,500
         or a
         sbc hl,de

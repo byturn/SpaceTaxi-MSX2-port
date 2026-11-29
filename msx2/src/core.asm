@@ -543,7 +543,7 @@ dirty_hl:
         ld a,(bc)               ; the glyph the cell shows
         ld d,a
         cp 0x20                 ; a blank cell shows no ink: its colour needs no redraw (the title's colour cycle rewrites hundreds of them)
-        jr z,.pop
+        jp z,.pop
         cp 0x84                 ; colour RAM writes of the title logo cells ($84) set the palette entry of the logo: no redraw
         jr z,.logo
         ld a,h                  ; the blinking indicators of the status panel (cells 10, 11 of rows 23 and 24, colour RAM): sprites switched on and off
@@ -589,7 +589,8 @@ dirty_hl:
         ld a,(anim_g)
         cp d
         jr z,.pop
-.q:     ld a,l                  ; bitmap: byte = off >> 3, bit mask from the table dbit
+.q:     push hl                 ; the cell offset: the dirty queue DQ gets it when the cell is newly flagged
+        ld a,l                  ; bitmap: byte = off >> 3, bit mask from the table dbit
         and 7
         or dbit & 0xFF
         ld e,a
@@ -612,13 +613,32 @@ dirty_hl:
         ld h,DIRTYMAP >> 8
         ld a,b
         and (hl)
-        jr nz,.pop              ; already queued
+        jr nz,.qd               ; already queued
         ld a,b
         or (hl)
         ld (hl),a
         ld hl,(dirty_cnt)
         inc hl
         ld (dirty_cnt),hl
+        pop de                  ; DE = cell offset
+        ld a,(dq_n)
+        cp DQ_SIZE
+        jr nc,.qo
+        ld l,a
+        ld h,0
+        add hl,hl
+        ld bc,DQ
+        add hl,bc
+        ld (hl),e
+        inc hl
+        ld (hl),d
+        ld hl,dq_n
+        inc (hl)
+        jr .pop
+.qo:    ld a,1                  ; the queue is full: flush_dirty walks the bitmap
+        ld (dq_full),a
+        jr .pop
+.qd:    pop de                  ; (already queued)
 .pop:   pop de
         pop bc
         pop hl
