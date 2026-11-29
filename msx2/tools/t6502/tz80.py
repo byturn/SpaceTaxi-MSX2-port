@@ -27,7 +27,7 @@ SCR = (0x0400, 0x0800)
 COL = (0xD800, 0xDC00)
 CHR = (0x2800, 0x3000)           # charset RAM (code and level hooks redefine glyphs; writes call chr_mark)
 # embedded writable cells inside the read-only image (start, end): RAM copies initialised from the ROM image
-EMB = [(0x44F8, 0x450C), (0x451A, 0x4522), (0x473C, 0x4741), (0x48A4, 0x48A7), (0x4A89, 0x4BA1), (0x4D2B, 0x4D43), (0x4D49, 0x4D52),
+EMB = [(0x44F8, 0x450C), (0x451A, 0x4522), (0x473C, 0x4741), (0x48A4, 0x48A7), (0x4A89, 0x4BA2), (0x4D2B, 0x4D43), (0x4D49, 0x4D52),
        (0x4F4D, 0x4F4E), (0x5143, 0x5144), (0x5254, 0x526D), (0x5564, 0x556A), (0x595C, 0x59E4), (0x5A66, 0x5A67), (0x5CE8, 0x5CF2),
        (0x5D3D, 0x5D3E), (0x5DD0, 0x5DD2), (0x5E80, 0x5E9E), (0x6C1E, 0x6C2B), (0x6C72, 0x6C7D)]
 # NOTE: cells inside strings that the code reads through pointers (PRINT_STRING, SPEAK) cover the WHOLE string, because `mapp` maps the pointer base only
@@ -83,7 +83,7 @@ PATCH = {
               'exx', 'ld hl,(ZP+0x61)', 'ld a,(ZP+0x63)', 'ld e,a', 'add a,a', 'sbc a,a', 'ld d,a', 'add hl,de', 'ld (ZP+0x61),hl', 'ld a,d', 'ld (ZP+0x64),a', 'exx',
               'ld hl,VARB+0x0075', 'add hl,bc', 'ld a,(ZP+0x61)', 'ld (hl),a',
               'ld hl,VARB+0x0085', 'add hl,bc', 'ld a,(ZP+0x62)', 'ld (hl),a', 'ret'], None),
-    # PRINT_STRING_XY: A = colour, X = column, Y = row, string at ($68) from the index in $71B8 up to a code below 6, each character AND $71BB OR $71BC -> screen and colour RAM;
+    # PRINT_STRING_XY: A = colour, X = column, Y = row, string at ($68) from the index in $71B8 up to a code below 6 or above $85 (CMP #6 / BPL: the result must be positive), each character AND $71BB OR $71BC -> screen and colour RAM;
     # the screen and colour pointers and the string are mapped once (not at every character)
     0x41C2: (['ld (ZP+0x6A),a',
               'ld a,e', 'ld (ZP+0x63),a', 'ld a,c', 'ld (ZP+0x64),a',
@@ -95,7 +95,7 @@ PATCH = {
               'ld hl,(ZP+0x68)', 'call mapp', 'ld a,(VARB+0x00B8)', 'ld e,a', 'ld d,0', 'add hl,de', 'ex de,hl',
               'pop hl',
               'ld a,(VARB+0x00BB)', 'ld ixh,a', 'ld a,(VARB+0x00BC)', 'ld ixl,a', 'ld b,0',
-              '@ps41c2:', 'ld a,(de)', 'cp 6', 'jr c,pe41c2', 'and ixh', 'or ixl', 'cp (hl)', 'jr z,pz41c2', 'ld (hl),a', 'call dirty_hl', '@pz41c2:', 'inc hl', 'inc de', 'inc b', 'jr ps41c2',
+              '@ps41c2:', 'ld a,(de)', 'cp 6', 'jr c,pe41c2', 'cp 0x86', 'jr nc,pe41c2', 'and ixh', 'or ixl', 'cp (hl)', 'jr z,pz41c2', 'ld (hl),a', 'call dirty_hl', '@pz41c2:', 'inc hl', 'inc de', 'inc b', 'jr ps41c2',
               '@pe41c2:', "ex af,af'", 'ld a,b', 'ld (VARB+0x00BA),a', 'ld hl,VARB+0x00B8', 'add a,(hl)', 'ld (ZP+0x65),a', 'ld a,b', 'or a', 'jr z,pf41c2',
               'pop hl', 'ld a,(ZP+0x6A)', 'ld c,a', '@pc41c2:', 'ld a,c', 'cp (hl)', 'jr z,pd41c2', 'ld (hl),a', 'call dirty_hl', '@pd41c2:', 'inc hl', 'djnz pc41c2', 'jr pg41c2',
               '@pf41c2:', 'pop hl',

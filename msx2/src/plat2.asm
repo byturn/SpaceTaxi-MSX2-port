@@ -816,7 +816,16 @@ pal_restore:
         pop bc
         pop hl
         djnz .r
-        ret
+        ld a,(bg_c64)           ; a background colour is set: the entry that holds black for it (see bg_check) may have been restored above
+        or a
+        ret z
+        ld e,a
+        ld d,0
+        ld hl,c64msx
+        add hl,de
+        ld a,(hl)
+        ld hl,pal_tab
+        jp pal_put
 
 anim_rowpal:                    ; ELECTROIDS: cell row -> palette entry of that conveyor row
         db 0,0,0,0,0,10,0,0,0,12,0,0,0,13,0,0,0,15,0,0,0,0,0,0,0,0,0,0,0,0,0,0
@@ -1058,6 +1067,13 @@ flush_dirty:                    ; draw the cells flagged in DIRTYMAP (the queue 
         xor a
         ld (dq_n),a
         ld (dq_full),a
+        ld a,(fbuf_id)          ; the ending file keeps its last page in DQ: the queue stays switched off
+        cp 4
+        ret nz
+        ld a,1
+        ld (dq_full),a
+        ld a,DQ_SIZE
+        ld (dq_n),a
         ret
 
 ; ---- the stretched title screen (credit line "MSX2 Conversion ..." in row 17 gets a gap above and below: rows >= 17 are 6 lines lower, rows >= 18 12 lines lower)
@@ -2603,7 +2619,12 @@ file_load:
         ld bc,255
         ld de,DQ
         ld a,BANK_DATA0
-        jp bank_ldir
+        call bank_ldir
+        ld a,1                  ; DQ holds the end of the ending now: the dirty queue is switched off (always full -> the bitmap path)
+        ld (dq_full),a
+        ld a,DQ_SIZE
+        ld (dq_n),a
+        ret
 
 ; end_init: the first 16 bytes of the ending ($1770, read directly by the engine) and the demo ($0900) live in LD1 / LD0
 end_init:

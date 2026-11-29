@@ -20,12 +20,12 @@ BANK_SPR        equ 8                   ; sprite frame records
 PLAT_RAM        equ (EMB_END + 0xFF) & 0xFF00
 DIRTYMAP        equ PLAT_RAM            ; 128 bytes: 1 bit per screen cell (1000 cells)
 CHRFLAG         equ PLAT_RAM + 0x100    ; 256 bytes: 1 = glyph was redefined since the last frame sync
-DQ              equ PLAT_RAM + 0x200    ; dirty cell queue: 128 words (cell offsets)
+DQ              equ FBUF + 0x800        ; dirty cell queue: 128 words (cell offsets); directly behind FBUF: the last page of the ending file (the file is one block for the engine)
 DQ_SIZE         equ 128
-CH6             equ PLAT_RAM + 0x300    ; 256 chars x 8 rows, 1 byte per row (6 dots in bits 7-2): the 6x8 glyphs used by the blitter
-FBUF            equ PLAT_RAM + 0xB00    ; lazily loaded data file (title / logo), 2 KB, 256-aligned
+CH6             equ PLAT_RAM + 0xB00    ; 256 chars x 8 rows, 1 byte per row (6 dots in bits 7-2): the 6x8 glyphs used by the blitter
+FBUF            equ PLAT_RAM + 0x200    ; lazily loaded data file (title / logo), 2 KB, 256-aligned
 FBUF_H          equ FBUF >> 8
-PLAT_END        equ FBUF + 0x800
+PLAT_END        equ CH6 + 0x800
 PLAT_STACK      equ 0xF380
 
 ; ---- platform variables in the PV block (C300h-C3FFh)
