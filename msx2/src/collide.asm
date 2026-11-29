@@ -55,14 +55,14 @@ collide_calc:
         ld (cv_bank),a
         ld a,BANK_COLL
         ld (bank2),a
-        ld (BANK_REG_P2),a
+        call setbank_p2
         call cv_gather
         call cv_bg
         call cv_ss
 cc_end:
         ld a,(cv_bank)
         ld (bank2),a
-        ld (BANK_REG_P2),a
+        call setbank_p2
         ld a,1
         ld (coll_valid),a
         ret

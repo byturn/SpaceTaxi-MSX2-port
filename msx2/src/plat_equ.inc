@@ -6,9 +6,10 @@ VDP_C           equ 0x99
 VDP_P           equ 0x9A
 VDP_R           equ 0x9B
 
-BANK_REG_P1     equ 0x6000              ; ASCII16: write the bank number of page 1 (4000h-7FFFh) here; page 1 stays bank 0
-BANK_REG_P2     equ 0x7000              ; ... and page 2 (8000h-BFFFh) here
-
+BANK_REG_4      equ 0x5000              ; KonamiSCC mapper (8 KB banks): the bank of the window 4000h-5FFFh (page 1 stays banks 0, 1 = our 16 KB bank 0)
+BANK_REG_6      equ 0x7000              ; ... 6000h-7FFFh
+BANK_REG_8      equ 0x9000              ; ... 8000h-9FFFh  (3Fh here shows the SCC registers at 9800h-98FFh)
+BANK_REG_A      equ 0xB000              ; ... A000h-BFFFh
 BANK_ENGINE     equ 1                   ; translated engine (game.asm) + export table at 8000h
 BANK_HOOKS      equ 2                   ; level hook modules (levels.asm) + table at 8000h
 BANK_PLAT2      equ 3                   ; platform: display, input, loader, sprites (plat2.asm)
@@ -67,6 +68,11 @@ title_on        equ PV + 0x75           ; the title screen is shown (stretched d
 pg_n            equ PV + 0x77           ; display pages used by page mode (3 or 4: pages 0..pg_n-1)
 warp_on         equ PV + 0x76           ; the level change scene (taxi in slot 7) is shown: the taxi uses the planes of slot 0
 conv_gfx        equ PV + 0x6E           ; 1 = the glyph being converted is a graphic (codes $E0..$FF): never merged like text
+pac_slot        equ 0xF2B2              ; high scores in the FM-PAC SRAM: the slot the table was loaded from (0FFh = none)
+pac_off         equ 0xF2B3              ; ... and its 256 byte block in the SRAM (0FFh = none)
+pac_try         equ 0xF2B4              ; slot being handled
+pac_cb          equ 0xF2B5              ; word: routine called for every PAC found
+pac_blk         equ 0xF2B7              ; block being looked at
 cheat_end       equ PV + 0x6D           ; CTRL + Z cheat: the main loop jumps to the ending
 cheat_on        equ PV + 0x74           ; the level cheat is active (spr_set follows curlevel)
 gsrc            equ PV + 0x78           ; 8 bytes: hole glyph of an inverse-video box
@@ -143,12 +149,10 @@ PNL_Y           equ 183                 ; sprite y of cell row 23 (line 184); ro
 logo_col        equ 0xC1DF              ; colour of the title logo (C64 colour; bit 7 = changed, the palette entry LOGO_PAL still has to follow)
 bar_tog         equ 0xC1DE              ; the barrier glyph animation is shown every second step only
 LOGO_PAL        equ 13                  ; palette entry (= C64 colour 13, unused on the title) that carries the logo colour
-SCCR            equ 0xDC50              ; 176 free bytes (nothing touches DC4C..DCFF after the boot): the SCC experiment (snd.asm): variables, buffers and the RAM routines that switch page 2 to the SCC slot
-scc_ok          equ SCCR + 0            ; 1 = an SCC was found at boot (a cartridge slot other than ours)
-scc_slotbits    equ SCCR + 1            ; slot << 4: the primary slot register bits of page 2 for the SCC slot
+SCCR            equ 0xDC50              ; 176 free bytes (nothing touches DC4C..DCFF after the boot): the SCC (snd.asm): variables, buffers and the RAM routines that show the SCC registers in the window 8000h-9FFFh
+scc_ok          equ SCCR + 0            ; 1 = the SCC of the KonamiSCC mapper answered at boot
 scc_cur         equ SCCR + 2            ; 3 bytes: the waveform loaded into each SCC channel (0FFh = none)
 scc_wch         equ SCCR + 5            ; channel whose waveform scc_wave is to be uploaded by the next flush (0FFh = none)
-scc_sv          equ SCCR + 6            ; the primary slot register while page 2 is switched
 scc_prev        equ SCCR + 7            ; the SCC was played in the previous frame
 scc_act         equ SCCR + 8            ; this frame the voices go to the SCC (a song plays)
 scc_fr          equ SCCR + 9            ; 6 bytes: SCC frequency registers of the channels 1..3 (lo, hi)

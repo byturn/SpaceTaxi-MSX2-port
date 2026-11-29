@@ -11,7 +11,7 @@ s=re.sub(r'after time 40 \{ b .* \}\n','after time 40 { b 0x%s S; b 0x%s spr; b 
 open('tools/syncprof.tcl','w',encoding='utf-8').write(s)
 PY
 for a in "$@"; do set -- $a
-  LV=$1 ROW=$2 MASK=$3 timeout 100 /d/MSX/_openMSX/openmsx.exe -machine Daewoo_CPC-400S -cart build/spacetaxi.rom -romtype ASCII16SRAM2 -command "set save_settings_on_exit false" -command "set master_volume 0" -command "set throttle off" -script tools/syncprof.tcl >/dev/null 2>&1
+  LV=$1 ROW=$2 MASK=$3 timeout 100 /d/MSX/_openMSX/openmsx.exe -machine Daewoo_CPC-400S -cart build/spacetaxi.rom -romtype KonamiSCC -command "set save_settings_on_exit false" -command "set master_volume 0" -command "set throttle off" -script tools/syncprof.tcl >/dev/null 2>&1
   python -I - $1 <<'PY'
 import sys
 L=sys.argv[1]

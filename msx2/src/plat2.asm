@@ -2471,8 +2471,15 @@ spr_lookup:
         ex de,hl
         ld c,SPR_HZ0
         jp spr_load_pats
-; ---- high scores in the cartridge SRAM: signature 'TXH1', the 250 byte table (C64 $4A89, EMB4), checksum
+; ---- high scores in the SRAM of an FM-PAC (the KonamiSCC mapper has none).  Every slot (secondary slots too) is searched for an FM-PAC ("PAC2OPLL" at 4018h);
+; its SRAM (4000h-5FFFh, opened by 4Dh / 69h at 5FFEh / 5FFFh) is read with the BIOS RDSLT / WRSLT (page 1 is our core).  Our record: 'TXH1', the 250 byte table
+; (C64 $4A89, EMB4), checksum = 255 bytes at the start of a 256 byte block (blocks 1..31; block 0 holds the "PAC2 BACKUP DATA" header).  A record is found by
+; its signature and checksum; the SAVE overwrites it, else it takes the first block that is completely blank (FFh): the data of other programs is never touched.
+RDSLT   equ 0x000C
+WRSLT   equ 0x0014
+EXPTBL  equ 0xFCC1
 hs_sig: db "TXH1"
+pac_id: db "PAC2OPLL"
 hs_sum:                         ; C = checksum of the table in DQ + 4
         ld hl,DQ + 4
         ld b,250
@@ -2484,29 +2491,172 @@ hs_sum:                         ; C = checksum of the table in DQ + 4
         inc hl
         djnz .s
         ret
-hs_load:
-        ld hl,0x8000
-        ld de,DQ
-        ld bc,255
-        call sram_ldir
-        ld hl,DQ
-        ld de,hs_sig
-        ld b,4
-.c:     ld a,(de)
+
+; pac_foreach: HL = routine, called with A = slot (also in pac_try) for every FM-PAC found; it returns CY to stop the search.  Returns CY when stopped.
+pac_foreach:
+        ld (pac_cb),hl
+        ld b,0
+.p:     ld hl,EXPTBL
+        ld e,b
+        ld d,0
+        add hl,de
+        ld a,(hl)
+        and 0x80
+        jr nz,.exp
+        ld a,b
+        call .t
+        ret c
+        jr .nx
+.exp:   ld c,0
+.s:     ld a,c
+        add a,a
+        add a,a
+        or b
+        or 0x80
+        call .t
+        ret c
+        inc c
+        ld a,c
+        cp 4
+        jr nz,.s
+.nx:    inc b
+        ld a,b
+        cp 4
+        jr nz,.p
+        or a
+        ret
+.t:     push bc                         ; A = slot: an FM-PAC?
+        ld (pac_try),a
+        ld hl,pac_id
+        ld de,0x4018
+        ld b,8
+.cl:    push bc
+        push hl
+        push de
+        ld a,(pac_try)
+        ex de,hl
+        call RDSLT
+        pop de
+        pop hl
+        pop bc
         cp (hl)
-        ret nz
+        jr nz,.no
+        inc hl
+        inc de
+        djnz .cl
+        ld a,(pac_try)
+        ld hl,(pac_cb)
+        call jp_hl                      ; (the routine keeps BC on the stack above)
+        pop bc
+        ret
+.no:    pop bc
+        or a
+        ret
+
+; pac_rd: A = slot (pac_try), HL = address -> A (BC, DE kept)
+pac_rd: push bc
+        push de
+        ld a,(pac_try)
+        call RDSLT
+        pop de
+        pop bc
+        ret
+; pac_wr: HL = address, E = data (pac_try = slot).  BC, DE, HL kept.
+pac_wr: push bc
+        push de
+        push hl
+        ld a,(pac_try)
+        call WRSLT
+        pop hl
+        pop de
+        pop bc
+        ret
+pac_open:                       ; the SRAM into 4000h-5FFFh of the slot pac_try
+        ld hl,0x5FFE
+        ld e,0x4D
+        call pac_wr
+        ld hl,0x5FFF
+        ld e,0x69
+        jp pac_wr
+pac_close:
+        ld hl,0x5FFE
+        ld e,0
+        jp pac_wr
+; pac_addr: HL = 4000h + 256 * block (pac_blk) + offset in DE
+pac_addr:
+        ld a,(pac_blk)
+        add a,0x40
+        ld h,a
+        ld l,0
+        add hl,de
+        ret
+
+hs_load:                        ; the saved table from the FM-PAC (if there is one) -> EMB4
+        ld a,0xFF
+        ld (pac_slot),a
+        ld (pac_off),a
+        ld hl,pac_cb_load
+        call pac_foreach
+        ret
+pac_cb_load:
+        call pac_open
+        ld a,1
+        ld (pac_blk),a
+.b:     ld de,0                         ; the signature
+        ld hl,hs_sig
+        ld b,4
+.c:     push bc
+        push hl
+        push de
+        call pac_addr
+        call pac_rd
+        pop de
+        pop hl
+        pop bc
+        cp (hl)
+        jr nz,.nx
         inc hl
         inc de
         djnz .c
+        ld hl,DQ                        ; a record: read it, check the checksum
+        ld de,0
+        ld b,255
+.r:     push bc
+        push hl
+        push de
+        call pac_addr
+        call pac_rd
+        pop de
+        pop hl
+        pop bc
+        ld (hl),a
+        inc hl
+        inc de
+        djnz .r
         call hs_sum
         ld a,(DQ + 254)
         cp c
-        ret nz
+        jr nz,.nx
         ld hl,DQ + 4
         ld de,EMB4
         ld bc,250
         ldir
+        ld a,(pac_try)
+        ld (pac_slot),a
+        ld a,(pac_blk)
+        ld (pac_off),a
+        call pac_close
+        scf                             ; found: stop
         ret
+.nx:    ld a,(pac_blk)
+        inc a
+        ld (pac_blk),a
+        cp 32
+        jr nz,.b
+        call pac_close
+        or a
+        ret
+
 save_file:                      ; the engine's SAVE: only "@:HISCORES/TAXI" is kept
         ld hl,(name_ptr)
         inc hl
@@ -2514,7 +2664,7 @@ save_file:                      ; the engine's SAVE: only "@:HISCORES/TAXI" is k
         ld a,(hl)
         cp 'H'
         ret nz
-        ld hl,hs_sig
+        ld hl,hs_sig                    ; the record in DQ
         ld de,DQ
         ld bc,4
         ldir
@@ -2524,10 +2674,86 @@ save_file:                      ; the engine's SAVE: only "@:HISCORES/TAXI" is k
         call hs_sum
         ld a,c
         ld (DQ + 254),a
-        ld hl,DQ
-        ld de,0x8000
-        ld bc,255
-        jp sram_ldir
+        ld hl,pac_cb_save
+        jp pac_foreach
+pac_cb_save:
+        call pac_open
+        ld a,(pac_try)                  ; the record was loaded from this FM-PAC: its block
+        ld hl,pac_slot
+        cp (hl)
+        jr nz,.scan
+        ld a,(pac_off)
+        cp 0xFF
+        jr z,.scan
+        ld (pac_blk),a
+        jr .write
+.scan:  ld a,1                          ; the first block with our signature, else the first blank one
+        ld (pac_blk),a
+.s1:    ld de,0
+        ld hl,hs_sig
+        ld b,4
+.s2:    push bc
+        push hl
+        push de
+        call pac_addr
+        call pac_rd
+        pop de
+        pop hl
+        pop bc
+        cp (hl)
+        jr nz,.s3
+        inc hl
+        inc de
+        djnz .s2
+        jr .write                       ; our record: overwrite
+.s3:    ld a,(pac_blk)
+        inc a
+        ld (pac_blk),a
+        cp 32
+        jr nz,.s1
+        ld a,1                          ; no record: a completely blank block (32 bytes of FFh)
+        ld (pac_blk),a
+.f1:    ld de,0
+        ld b,32
+.f2:    push bc
+        push de
+        call pac_addr
+        call pac_rd
+        pop de
+        pop bc
+        cp 0xFF
+        jr nz,.f3
+        inc de
+        djnz .f2
+        jr .write
+.f3:    ld a,(pac_blk)
+        inc a
+        ld (pac_blk),a
+        cp 32
+        jr nz,.f1
+        call pac_close                  ; no room in this FM-PAC: try the next one
+        or a
+        ret
+.write: ld hl,DQ
+        ld de,0
+        ld b,255
+.w:     push bc
+        push hl
+        push de
+        ld a,(hl)
+        ld c,a
+        call pac_addr
+        ld e,c
+        call pac_wr
+        pop de
+        pop hl
+        pop bc
+        inc hl
+        inc de
+        djnz .w
+        call pac_close
+        scf                             ; saved: stop
+        ret
 
 s_spr:  db "SPRITES/"
 s_mod:  db "TAXI/MOD/"

@@ -60,13 +60,12 @@ snd_init:
         out (PSG_A),a
         xor a
         out (PSG_D),a
-        ; ---- the SCC (a Konami SCC in a cartridge slot other than ours): probe slots 1 and 2 with a routine in RAM (it switches page 2 to the slot)
+        ; ---- the SCC of the KonamiSCC mapper: 3Fh in the bank register of the window 8000h-9FFFh shows its registers at 9800h.  A routine in RAM does that (this code runs in that window)
         ld hl,scc_probe_src
         ld de,scc_code
         ld bc,scc_probe_end - scc_probe_src
         ldir
         xor a
-        ld (scc_ok),a
         ld (scc_prev),a
         ld (scc_act),a
         ld a,0xFF
@@ -74,58 +73,19 @@ snd_init:
         ld (scc_cur),a
         ld (scc_cur + 1),a
         ld (scc_cur + 2),a
-        in a,(0xA8)                     ; our own slot (page 1)
-        rrca
-        rrca
-        and 3
-        ld c,a
-        ld a,1
-        cp c
-        jr z,.s2
-        call scc_code
-        or a
-        jr nz,.scc
-.s2:    ld a,2
-        cp c
-        jr z,.sx
-        call scc_code
-        or a
-        jr z,.sx
-.scc:   ld a,1
+        call scc_code                   ; A = 1 when the wave RAM answers (a plain Konami mapper has no SCC)
         ld (scc_ok),a
-.sx:    ld hl,scc_flush_src             ; the flush routine replaces the probe
+        ld hl,scc_flush_src             ; the flush replaces the probe
         ld de,scc_code
         ld bc,scc_flush_end - scc_flush_src
         ldir
         ret
 
-; the probe (assembled for its place in RAM): A = slot 1 or 2 -> A = 1 when an SCC answers there (not RAM: a write to 8000h does not stick; after 3Fh to 9000h the wave RAM at 9800h reads back)
+; the probe (assembled for its place in RAM): the wave RAM at 9800h must read back what is written
 scc_probe_src:
         DISP scc_code
-        di
-        add a,a
-        add a,a
-        add a,a
-        add a,a
-        ld (scc_slotbits),a
-        in a,(0xA8)
-        ld (scc_sv),a
-        and 0xCF
-        ld hl,scc_slotbits
-        or (hl)
-        out (0xA8),a
-        ld a,(0x8000)
-        ld b,a
-        cpl
-        ld (0x8000),a
-        ld d,a
-        ld a,(0x8000)
-        cp d
-        ld a,b
-        ld (0x8000),a
-        jr z,.bad
         ld a,0x3F
-        ld (0x9000),a
+        ld (BANK_REG_8),a
         ld a,0x40
         ld (0x9800),a
         ld a,(0x9800)
@@ -141,25 +101,21 @@ scc_probe_src:
         ld e,1
         jr .done
 .bad:   ld e,0
-.done:  ld a,(scc_sv)
-        out (0xA8),a
+.done:  ld a,2 * BANK_SND               ; this bank back into the window
+        ld (BANK_REG_8),a
         ld a,e
         ret
         ENT
 scc_probe_end:
 
-; the flush (assembled for its place in RAM): page 2 -> the SCC slot, the waveform (if one is pending), the frequencies and volumes of the channels 1..3, page 2 back
+; the flush (assembled for its place in RAM): the SCC registers into the window, the waveform (if one is pending), the frequencies and volumes of the channels 1..3, the sound bank back
 scc_flush_src:
         DISP scc_code
         ld a,i
         push af
         di
-        in a,(0xA8)
-        ld (scc_sv),a
-        and 0xCF
-        ld hl,scc_slotbits
-        or (hl)
-        out (0xA8),a
+        ld a,0x3F
+        ld (BANK_REG_8),a
         ld a,(scc_wch)
         cp 0xFF
         jr z,.nw
@@ -181,8 +137,8 @@ scc_flush_src:
         ld de,0x988A                    ; (HL = scc_vol)
         ld bc,3
         ldir
-        ld a,(scc_sv)
-        out (0xA8),a
+        ld a,2 * BANK_SND
+        ld (BANK_REG_8),a
         pop af
         ret po
         ei

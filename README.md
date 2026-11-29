@@ -7,4 +7,4 @@ Work in progress: a machine translation of the C64 engine (6502 -> Z80) plus a h
   `art/` (hand drawn sprite sources), `src/` (platform source).
 
 You need your own copy of the C64 disk image: put it at `space taxi (1984)(-).d64`, extract the files to `disasm/prg/` (and `disasm/bin/` for the stripped engine, see docs),
-then `python -I msx2/tools/mkrom.py` builds `msx2/build/spacetaxi.rom` (ASCII16, 256 KB; needs sjasmplus).  `bash msx2/tools/run.sh msx2/tools/play.tcl` runs it in openMSX.
+then `python -I msx2/tools/mkrom.py` builds `msx2/build/spacetaxi.rom` (KonamiSCC mapper, 256 KB; needs sjasmplus).  `bash msx2/tools/run.sh msx2/tools/play.tcl` runs it in openMSX.

@@ -50,7 +50,9 @@ boot:
         call 0x0024             ; ENASLT
         di
         xor a
-        ld (BANK_REG_P1),a      ; page 1 = bank 0
+        ld (BANK_REG_4),a       ; page 1 = banks 0, 1 (our 16 KB bank 0)
+        inc a
+        ld (BANK_REG_6),a
         ld a,BANK_PLAT2
         call set_bank2
         ; ---- clear the RAM blocks (C000h .. PLAT_END)
@@ -153,10 +155,10 @@ snd_far:
         ld a,(bank2)
         push af
         ld a,BANK_SND
-        ld (BANK_REG_P2),a
+        call setbank_p2
         call .j
         pop af
-        ld (BANK_REG_P2),a
+        call setbank_p2
         ret
 .j:     jp (hl)
 
@@ -193,7 +195,17 @@ plat_wait_song:                 ; A = song: start it, then wait for the end (one
 
 set_bank2:                      ; A = bank for page 2 (8000h-BFFFh)
         ld (bank2),a
-        ld (BANK_REG_P2),a
+        call setbank_p2
+        ret
+
+; setbank_p2: A = 16 KB bank for page 2 = the 8 KB banks 2A (8000h-9FFFh) and 2A + 1 (A000h-BFFFh) of the KonamiSCC mapper.  A and the flags are kept.
+setbank_p2:
+        push af
+        add a,a
+        ld (BANK_REG_8),a
+        inc a
+        ld (BANK_REG_A),a
+        pop af
         ret
 
 ; ------------------------------------------------------------------------------------------------ calls between banks
@@ -205,13 +217,13 @@ p2_call:
         push af
         ld a,BANK_PLAT2
         ld (bank2),a
-        ld (BANK_REG_P2),a
+        call setbank_p2
         ex af,af'
         call jp_hl
         ex af,af'
         pop af
         ld (bank2),a
-        ld (BANK_REG_P2),a
+        call setbank_p2
         ex af,af'
         ret
 eng_far:
@@ -220,13 +232,13 @@ eng_far:
         push af
         ld a,BANK_ENGINE
         ld (bank2),a
-        ld (BANK_REG_P2),a
+        call setbank_p2
         ex af,af'
         call jp_hl
         ex af,af'
         pop af
         ld (bank2),a
-        ld (BANK_REG_P2),a
+        call setbank_p2
         ex af,af'
         ret
 jp_hl:  jp (hl)
@@ -237,10 +249,10 @@ bank_ldir:
         ld a,(bank2)
         push af
         ex af,af'
-        ld (BANK_REG_P2),a
+        call setbank_p2
         ldir
         pop af
-        ld (BANK_REG_P2),a
+        call setbank_p2
         ret
 
 ; rle_decode: A = bank, HL = RLE stream, DE = destination.  Stream: 00 = end, 01..7F = n literal bytes, 80|n = byte repeated n times.
@@ -250,7 +262,7 @@ rle_decode:
         ld a,(bank2)
         push af
         ex af,af'
-        ld (BANK_REG_P2),a
+        call setbank_p2
 .l:     ld a,(hl)
         inc hl
         or a
@@ -270,7 +282,7 @@ rle_decode:
         jr nz,.r
         jr .l
 .end:   pop af
-        ld (BANK_REG_P2),a
+        call setbank_p2
         ret
 
 ; ---- level hooks.  The engine calls hook_66..hook_75; the slot byte in LVP (4Ch = JMP, 60h = RTS written by the level code) tells whether the hook is on;
@@ -327,13 +339,13 @@ hook_go:                        ; AF' = caller's A/F, HL = 2 * slot index
         push af
         ld a,BANK_HOOKS
         ld (bank2),a
-        ld (BANK_REG_P2),a
+        call setbank_p2
         ex af,af'
         call jp_hl
         ex af,af'
         pop af
         ld (bank2),a
-        ld (BANK_REG_P2),a
+        call setbank_p2
         ex af,af'
         ret
 hook_off:
@@ -887,7 +899,7 @@ k_clrchn:
 k_chrout:
 k_clall:
         ret
-k_save:                         ; the platform keeps the high score table in the cartridge SRAM (everything else the engine saves is dropped)
+k_save:                         ; nothing is saved: the KonamiSCC mapper has no SRAM (the engine's SAVE is dropped)
         push bc
         push de
         push hl
@@ -897,17 +909,6 @@ k_save:                         ; the platform keeps the high score table in the
         pop de
         pop bc
         or a
-        ret
-
-; sram_ldir: HL = source, DE = destination, BC = length; the cartridge SRAM (2 KB, ASCII16SRAM2) is switched into page 2 (8000h) while copying
-sram_ldir:
-        ld a,(bank2)
-        push af
-        ld a,0x10
-        ld (BANK_REG_P2),a
-        ldir
-        pop af
-        ld (BANK_REG_P2),a
         ret
 
 core_end:
