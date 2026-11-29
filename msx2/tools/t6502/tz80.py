@@ -47,6 +47,47 @@ EXT = {
 EMB_473C = [k for k, (a, b) in enumerate(EMB) if a == 0x473C][0]
 # hand-patched code spans: start -> (z80 lines, continue at address or None = end of flow)
 PATCH = {
+    # ---- native versions of the engine's busiest small routines (the translated registers: X = BC with B = 0, Y = DE with D = 0, A; the alternate set is free)
+    # FUN_4293: the sprite shadow ($71A7 positions, $719F colours, $7197 pointers, $718D X bit 8, $7196 enable) -> the VIC registers / sprite pointers
+    0x4293: (['exx',
+              'ld hl,VARB+0x00A7', 'ld de,VIC+0x00', 'ld bc,16', 'ldir',
+              'ld hl,VARB+0x009F', 'ld de,VIC+0x27', 'ld bc,8', 'ldir',
+              'ld hl,VARB+0x0097', 'ld de,SCR+0x03F8', 'ld bc,8', 'ldir',
+              'ld a,(VARB+0x008D)', 'ld (VIC+0x10),a', 'ld a,(VARB+0x0096)', 'ld (VIC+0x15),a',
+              'exx', 'ld c,0xFF', 'ret'], None),
+    # FUN_4253 (+ FUN_427f): the two sprite flag tables ($718E, $7185: 8 bytes) are packed into a bit mask (byte 9), the positions interleaved into $71A7
+    0x4253: (['exx',
+              'ld hl,VARB+0x008E', 'call mpk4253', 'ld hl,VARB+0x0085', 'call mpk4253', 'ld (ZP+0x63),a',
+              'ld hl,VARB+0x0075', 'ld de,VARB+0x007D', 'ld ix,VARB+0x00A7', 'ld b,8',
+              '@il4253:', 'ld a,(hl)', 'ld (ix+0),a', 'ld a,(de)', 'ld (ix+1),a', 'inc hl', 'inc de', 'inc ix', 'inc ix', 'djnz il4253',
+              'ld a,0x85', 'ld (ZP+0x61),a', 'ld a,0x71', 'ld (ZP+0x62),a',
+              'exx', 'ld c,0xFF', 'ld e,0xFF', 'ret',
+              '@mpk4253:', 'ld c,0', 'ld b,8',
+              '@mpl4253:', 'ld a,(hl)', 'inc hl', 'neg', 'rr c', 'djnz mpl4253', 'ld a,c', 'ld (hl),a', 'ret'], None),
+    # fn_411B: sprite X position (16 bit: $7175,X and the bit 8 in $7185,X) += the signed byte in A
+    0x411B: (['ld (ZP+0x63),a',
+              'ld hl,VARB+0x0075', 'add hl,bc', 'ld a,(hl)', 'ld (ZP+0x61),a',
+              'ld hl,VARB+0x0085', 'add hl,bc', 'ld a,(hl)', 'ld (ZP+0x62),a',
+              'exx', 'ld hl,(ZP+0x61)', 'ld a,(ZP+0x63)', 'ld e,a', 'add a,a', 'sbc a,a', 'ld d,a', 'add hl,de', 'ld (ZP+0x61),hl', 'ld a,d', 'ld (ZP+0x64),a', 'exx',
+              'ld hl,VARB+0x0075', 'add hl,bc', 'ld a,(ZP+0x61)', 'ld (hl),a',
+              'ld hl,VARB+0x0085', 'add hl,bc', 'ld a,(ZP+0x62)', 'ld (hl),a', 'ret'], None),
+    # PRINT_STRING_XY: A = colour, X = column, Y = row, string at ($68) from the index in $71B8 up to a code below 6, each character AND $71BB OR $71BC -> screen and colour RAM;
+    # the screen and colour pointers and the string are mapped once (not at every character)
+    0x41C2: (['ld (ZP+0x6A),a',
+              'ld a,e', 'ld (ZP+0x63),a', 'ld a,c', 'ld (ZP+0x64),a',
+              'exx', 'ld a,(ZP+0x63)', 'ld l,a', 'ld h,0', 'add hl,hl', 'add hl,hl', 'add hl,hl', 'ld d,h', 'ld e,l', 'add hl,hl', 'add hl,hl', 'add hl,de',
+              'ld a,(ZP+0x64)', 'ld e,a', 'ld d,0', 'add hl,de', 'ld (ZP+0x61),hl',
+              'ld a,l', 'ld (ZP+0x00FB),a', 'ld (ZP+0x00FD),a', 'ld a,(VARB+0x00B7)', 'add a,h', 'ld (ZP+0x00FC),a', 'ld a,h', 'add a,0xD8', 'ld (ZP+0x00FE),a',
+              'ld hl,(ZP+0x00FD)', 'call mapp', 'push hl',
+              'ld hl,(ZP+0x00FB)', 'call mapp', 'push hl',
+              'ld hl,(ZP+0x68)', 'call mapp', 'ld a,(VARB+0x00B8)', 'ld e,a', 'ld d,0', 'add hl,de', 'ex de,hl',
+              'pop hl',
+              'ld a,(VARB+0x00BB)', 'ld ixh,a', 'ld a,(VARB+0x00BC)', 'ld ixl,a', 'ld b,0',
+              '@ps41c2:', 'ld a,(de)', 'cp 6', 'jr c,pe41c2', 'and ixh', 'or ixl', 'ld (hl),a', 'call dirty_hl', 'inc hl', 'inc de', 'inc b', 'jr ps41c2',
+              '@pe41c2:', "ex af,af'", 'ld a,b', 'ld (VARB+0x00BA),a', 'ld hl,VARB+0x00B8', 'add a,(hl)', 'ld (ZP+0x65),a', 'ld a,b', 'or a', 'jr z,pf41c2',
+              'pop hl', 'ld a,(ZP+0x6A)', 'ld c,a', '@pc41c2:', 'ld a,c', 'ld (hl),a', 'call dirty_hl', 'inc hl', 'djnz pc41c2', 'jr pg41c2',
+              '@pf41c2:', 'pop hl',
+              '@pg41c2:', "ex af,af'", 'exx', 'ld c,0', 'ld hl,ZP+0x65', 'ld e,(hl)', 'ret'], None),
     # FUN_63d0 (the barrier glyph $67 rotates one dot per call, once per engine iteration): every second call only, the animation runs at half speed (less redrawing / conversion work)
     0x63D0: (['ld a,(0xF0D3)           ; SPRRAM + 0D3h: toggles at every call', 'xor 1', 'ld (0xF0D3),a', 'ret nz', 'ld c,0x07'], 0x63D2),
     # fn_4056: A * ZP_ARG_B ($63/$64) -> ZP_ARG_A ($61/$62) by shift and add (the engine's screen address calculation row * 40 + column, used for every cell it pokes or prints);
