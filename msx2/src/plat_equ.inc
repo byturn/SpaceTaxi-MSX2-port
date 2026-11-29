@@ -78,6 +78,7 @@ pause_prev      equ 0xF2B9              ; the F1 key state of the last poll (0 =
 lc_pos          equ 0xF2BB              ; LOCUS cheat (typed while paused): letters matched so far
 lc_last         equ 0xF2BC              ; the letter key of the last poll (0FFh = none)
 cheat_next      equ 0xF2BD              ; 1 = the next EXIT_TOP_CHECK takes the level exit
+bell_t          equ 0xF2BE              ; F1 feedback bell (ding-dong): frames left (snd.asm)
 hs_erase        equ 0xF2BA              ; 1 = the next SAVE of the high scores erases our PAC records (F5)
 cheat_end       equ PV + 0x6D           ; CTRL + Z cheat: the main loop jumps to the ending
 cheat_on        equ PV + 0x74           ; the level cheat is active (spr_set follows curlevel)
