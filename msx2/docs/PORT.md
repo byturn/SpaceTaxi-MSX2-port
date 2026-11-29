@@ -122,6 +122,7 @@ Known risks: pointer values stored in tables that are built at run time are not 
 * The level change scene (stars in the slots 0-6, taxi in slot 7) is detected by `update_sprites`: the taxi gets the planes of hardware slot 0, the stars slots 1-7, and it has no collisions.
 * Record kind: bits 0-3 = planes used, bit 7 = second plane pair 16 dots to the right instead of 16 lines down (thrust puff on the right, frames $D1 $D2 $D5).
 * Thrust flames are C64 sprite slot 2, pointers $D1-$D8 chosen by the joystick direction (table at $6DB0), toggled every other frame.
+* VDP facts: the VRAM address counter carries into R#14 when it passes a 16 KB boundary: writing the last pattern (63, ends at 0x8000) left R#14 = 2, and the following colour table write landed in page 1 (0xB550: a dotted red line in the VRAM viewer, and plane 21 never got its colour). `pnl_up` sets R#14 = 1 again before the colour table; `tools/vramdump.tcl` dumps page 1 (it must stay all zero), `tools/vwatch.tcl` logs data writes made while R#14 = 2/3.
 * Software collision: see `src/collide.asm` (header comment) and `tools/t6502/test_collide.py`.
 
 ## Cell drawing and page mode (plat2.asm draw_cell)
@@ -164,6 +165,7 @@ Hold **CTRL + Z** (the one unused letter) while a level loads (the game start in
 * Snowflake hazards (art/hazards.txt P0-P2, tools/flake.py) have a centre dot, arms from step 2.
 
 ## Testing notes
+* Glyphs with codes $E0..$FF (the soldier of level Y, ...) are always converted by the graphics rule (`conv_gfx`), never by the text merge. The PSG volume of a SID envelope level goes through `vol_tab` (round(15 * sqrt(level / 15))), not linearly.
 * The openMSX user data used by the scripts (`OPENMSX_USER_DATA=.../_a2sabotage/msx2/build/ud`) stores `master_volume 0`: pass `-command "set master_volume 80"` to hear anything. Run only ONE instance with sound at a time.
 * Run long scenarios (the ending takes about 130 s emulated) in the background; screenshots per level: `tools/lvshots.sh`.
 * Frame rate: the engine loop waits two VBLANKs per iteration, so the game logic runs at 30 fps on a 60 Hz VDP and 25 fps on 50 Hz (like the C64 NTSC / PAL); `pal_pal` selects the music tick rate.

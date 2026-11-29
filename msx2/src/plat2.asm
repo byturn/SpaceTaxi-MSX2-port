@@ -3562,6 +3562,11 @@ pnl_up:
         ld c,VDP_D
         otir
         pop bc
+        push bc
+        ld a,1                  ; the pattern 63 ends at 0x8000: the VDP address counter carried into R#14 (= 2): back to 1, else the colours land in page 1 (0xB550)
+        ld b,14
+        call vdp_reg
+        pop bc
         ld l,c
         ld h,0
         add hl,hl
