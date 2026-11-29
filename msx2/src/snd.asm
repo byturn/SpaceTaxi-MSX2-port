@@ -60,7 +60,244 @@ snd_init:
         out (PSG_A),a
         xor a
         out (PSG_D),a
+        ; ---- the SCC (a Konami SCC in a cartridge slot other than ours): probe slots 1 and 2 with a routine in RAM (it switches page 2 to the slot)
+        ld hl,scc_probe_src
+        ld de,scc_code
+        ld bc,scc_probe_end - scc_probe_src
+        ldir
+        xor a
+        ld (scc_ok),a
+        ld (scc_prev),a
+        ld (scc_act),a
+        ld a,0xFF
+        ld (scc_wch),a
+        ld (scc_cur),a
+        ld (scc_cur + 1),a
+        ld (scc_cur + 2),a
+        in a,(0xA8)                     ; our own slot (page 1)
+        rrca
+        rrca
+        and 3
+        ld c,a
+        ld a,1
+        cp c
+        jr z,.s2
+        call scc_code
+        or a
+        jr nz,.scc
+.s2:    ld a,2
+        cp c
+        jr z,.sx
+        call scc_code
+        or a
+        jr z,.sx
+.scc:   ld a,1
+        ld (scc_ok),a
+.sx:    ld hl,scc_flush_src             ; the flush routine replaces the probe
+        ld de,scc_code
+        ld bc,scc_flush_end - scc_flush_src
+        ldir
         ret
+
+; the probe (assembled for its place in RAM): A = slot 1 or 2 -> A = 1 when an SCC answers there (not RAM: a write to 8000h does not stick; after 3Fh to 9000h the wave RAM at 9800h reads back)
+scc_probe_src:
+        DISP scc_code
+        di
+        add a,a
+        add a,a
+        add a,a
+        add a,a
+        ld (scc_slotbits),a
+        in a,(0xA8)
+        ld (scc_sv),a
+        and 0xCF
+        ld hl,scc_slotbits
+        or (hl)
+        out (0xA8),a
+        ld a,(0x8000)
+        ld b,a
+        cpl
+        ld (0x8000),a
+        ld d,a
+        ld a,(0x8000)
+        cp d
+        ld a,b
+        ld (0x8000),a
+        jr z,.bad
+        ld a,0x3F
+        ld (0x9000),a
+        ld a,0x40
+        ld (0x9800),a
+        ld a,(0x9800)
+        cp 0x40
+        jr nz,.bad
+        ld a,0xC0
+        ld (0x9800),a
+        ld a,(0x9800)
+        cp 0xC0
+        jr nz,.bad
+        ld a,7                          ; channels 1..3 on
+        ld (0x988F),a
+        ld e,1
+        jr .done
+.bad:   ld e,0
+.done:  ld a,(scc_sv)
+        out (0xA8),a
+        ld a,e
+        ret
+        ENT
+scc_probe_end:
+
+; the flush (assembled for its place in RAM): page 2 -> the SCC slot, the waveform (if one is pending), the frequencies and volumes of the channels 1..3, page 2 back
+scc_flush_src:
+        DISP scc_code
+        ld a,i
+        push af
+        di
+        in a,(0xA8)
+        ld (scc_sv),a
+        and 0xCF
+        ld hl,scc_slotbits
+        or (hl)
+        out (0xA8),a
+        ld a,(scc_wch)
+        cp 0xFF
+        jr z,.nw
+        rrca
+        rrca
+        rrca
+        and 0xE0
+        ld e,a
+        ld d,0x98
+        ld hl,scc_wave
+        ld bc,32
+        ldir
+        ld a,0xFF
+        ld (scc_wch),a
+.nw:    ld hl,scc_fr
+        ld de,0x9880
+        ld bc,6
+        ldir
+        ld de,0x988A                    ; (HL = scc_vol)
+        ld bc,3
+        ldir
+        ld a,(scc_sv)
+        out (0xA8),a
+        pop af
+        ret po
+        ei
+        ret
+        ENT
+scc_flush_end:
+
+; scc_voice: a tone voice of a song goes to the SCC.  HL = PSG tone period (SCC period = HL - 1: the same divider), IX = voice state, IY = SID registers of the voice, snd_v = voice.
+; The volume is linear (the envelope level * master volume / 15), the waveform follows the SID control register.  Keeps HL.
+scc_voice:
+        push hl
+        ld d,h
+        ld e,l                          ; DE = period
+        ld a,(ix+1)                     ; envelope idle: silent
+        or a
+        jr z,.nv
+        ld a,(ix+0)
+        rrca
+        rrca
+        rrca
+        rrca
+        and 15
+        jr z,.nv
+        ld b,a                          ; level / 16
+        ld a,(snd_mv)
+        inc a
+        push de
+        ld e,a
+        ld d,0
+        ld hl,0
+.m:     add hl,de
+        djnz .m
+        pop de
+        ld a,l                          ; (level / 16) * (master + 1) / 16
+        rrca
+        rrca
+        rrca
+        rrca
+        and 15
+        ld c,a
+        ld a,(snd_v)
+        push de
+        ld e,a
+        ld d,0
+        ld hl,scc_vol
+        add hl,de
+        pop de
+        ld (hl),c
+.nv:    dec de                          ; period - 1
+        ld a,(snd_v)
+        add a,a
+        push de
+        ld e,a
+        ld d,0
+        ld hl,scc_fr
+        add hl,de
+        pop de
+        ld (hl),e
+        inc hl
+        ld (hl),d
+        ; waveform: pulse (bit 6) with the width class, + triangle: ids 6..9, pulse 2..5; saw 1; triangle 0
+        ld a,(iy+4)
+        ld c,a
+        bit 6,c
+        jr z,.np
+        ld a,(iy+3)
+        and 15
+        ld b,a
+        cpl
+        and 15
+        cp b
+        jr c,.pm
+        ld a,b
+.pm:    srl a
+        add a,2
+        bit 4,c
+        jr z,.have
+        add a,4
+        jr .have
+.np:    bit 5,c
+        ld a,1
+        jr nz,.have
+        xor a
+.have:  ld c,a                          ; C = waveform id
+        ld a,(snd_v)
+        ld e,a
+        ld d,0
+        ld hl,scc_cur
+        add hl,de
+        ld a,(hl)
+        cp c
+        jr z,.done
+        ld a,(scc_wch)
+        cp 0xFF
+        jr nz,.done                     ; one upload per frame: the other voice follows at the next frame
+        ld (hl),c
+        ld a,e
+        ld (scc_wch),a
+        ld l,c
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld de,scc_waves
+        add hl,de
+        ld de,scc_wave
+        ld bc,32
+        ldir
+.done:  pop hl
+        ret
+
+scc_waves:
+        include "sccwave.inc"
 
 snd_update:
         push ix
@@ -73,7 +310,17 @@ snd_update:
         xor a
         ld (snd_np),a
         ld (snd_v),a
-        ld ix,SNDV
+        ld (scc_act),a
+        ld a,(scc_ok)
+        or a
+        jr z,.nosc
+        ld a,(snd_playing)              ; SCC: while a song plays the tone voices go to it (the noise voices and the effects stay on the PSG)
+        ld (scc_act),a
+        xor a
+        ld (scc_vol),a
+        ld (scc_vol + 1),a
+        ld (scc_vol + 2),a
+.nosc:  ld ix,SNDV
         ld iy,SID
 .v:     ld a,(iy+4)                     ; control register: gate edge starts attack / release
         and 1
@@ -228,7 +475,16 @@ snd_update:
         ld (ix+6),h
 .cached:ld l,(ix+5)
         ld h,(ix+6)
+        ld a,(scc_act)
+        or a
+        jr z,.psgt
         ld a,b
+        or a
+        jr z,.write                     ; (silent anyway)
+        call scc_voice
+        ld b,0                          ; the PSG voice stays silent
+        jr .write
+.psgt:  ld a,b
         or a
         jr z,.write
         ld a,(snd_v)                    ; enable the tone of this voice
@@ -329,7 +585,18 @@ snd_update:
         ld a,(snd_mix)
         or 0x80
         out (PSG_D),a
-        pop iy
+        ld a,(scc_ok)
+        or a
+        jr z,.scx
+        ld a,(scc_act)
+        ld b,a
+        ld a,(scc_prev)
+        or b
+        jr z,.scx
+        ld a,b
+        ld (scc_prev),a
+        call scc_code                   ; the flush
+.scx:   pop iy
         pop ix
         ret
 

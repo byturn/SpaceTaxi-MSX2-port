@@ -35,3 +35,4 @@ msx2/art/*.auto_backup.txt
 __pycache__/
 *.pyc
 msx2/src/glyphovr.inc
+msx2/src/sccwave.inc

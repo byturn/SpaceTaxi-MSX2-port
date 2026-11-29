@@ -143,6 +143,18 @@ PNL_Y           equ 183                 ; sprite y of cell row 23 (line 184); ro
 logo_col        equ 0xC1DF              ; colour of the title logo (C64 colour; bit 7 = changed, the palette entry LOGO_PAL still has to follow)
 bar_tog         equ 0xC1DE              ; the barrier glyph animation is shown every second step only
 LOGO_PAL        equ 13                  ; palette entry (= C64 colour 13, unused on the title) that carries the logo colour
+SCCR            equ 0xDC50              ; 176 free bytes (nothing touches DC4C..DCFF after the boot): the SCC experiment (snd.asm): variables, buffers and the RAM routines that switch page 2 to the SCC slot
+scc_ok          equ SCCR + 0            ; 1 = an SCC was found at boot (a cartridge slot other than ours)
+scc_slotbits    equ SCCR + 1            ; slot << 4: the primary slot register bits of page 2 for the SCC slot
+scc_cur         equ SCCR + 2            ; 3 bytes: the waveform loaded into each SCC channel (0FFh = none)
+scc_wch         equ SCCR + 5            ; channel whose waveform scc_wave is to be uploaded by the next flush (0FFh = none)
+scc_sv          equ SCCR + 6            ; the primary slot register while page 2 is switched
+scc_prev        equ SCCR + 7            ; the SCC was played in the previous frame
+scc_act         equ SCCR + 8            ; this frame the voices go to the SCC (a song plays)
+scc_fr          equ SCCR + 9            ; 6 bytes: SCC frequency registers of the channels 1..3 (lo, hi)
+scc_vol         equ SCCR + 15           ; 3 bytes: SCC volumes (directly behind scc_fr)
+scc_wave        equ SCCR + 18           ; 32 bytes: the waveform to upload
+scc_code        equ SCCR + 50           ; the RAM routines (the probe at boot, then the flush)
 BANK_SND        equ 10                  ; sound: SID shadow -> PSG (snd.asm)
 GCID            equ 0xF2C0              ; glyph cell cache (plat2.asm gc_cells): glyph ids of 4 entries (0FFh = free)
 GCN             equ 0xF2C4              ; cells of each entry (0FFh = stale, 0FEh = more than 6: not listed)
