@@ -187,6 +187,8 @@ def build_sprites():
         yo = src_rows(p)[1] - art_last(pls)
         res_rec(ptr[p], yo, ents)
         cptr[p] = shape(yo, [(k, bytes(pl[:32])) for k, pl in enumerate(pls)])
+    ptr[0xD9] = ptr[0xC6]               # the 4th frame of the wave (C6 C7 D9 C7) is drawn as C6: the resident pattern table has no room for another frame (a missing record made the passenger blink)
+    cptr[0xD9] = cptr[0xC6]
     star = bytearray(48)                # $DA: the level intro star (plus, 5x3 dots in a 24x21 hires sprite, rows 8-10) -> 1 plane, yellow
     for r, (lo, hi) in enumerate(((0x00, 0xC0), (0x01, 0xE0), (0x00, 0xC0))):
         star[r], star[16 + r], star[32 + r] = lo, hi, 0x01
