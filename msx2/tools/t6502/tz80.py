@@ -47,6 +47,8 @@ EXT = {
 EMB_473C = [k for k, (a, b) in enumerate(EMB) if a == 0x473C][0]
 # hand-patched code spans: start -> (z80 lines, continue at address or None = end of flow)
 PATCH = {
+    # FUN_63d0 (the barrier glyph $67 rotates one dot per call, once per engine iteration): every second call only, the animation runs at half speed (less redrawing / conversion work)
+    0x63D0: (['ld a,(0xF0D3)           ; SPRRAM + 0D3h: toggles at every call', 'xor 1', 'ld (0xF0D3),a', 'ret nz', 'ld c,0x07'], 0x63D2),
     # fn_4056: A * ZP_ARG_B ($63/$64) -> ZP_ARG_A ($61/$62) by shift and add (the engine's screen address calculation row * 40 + column, used for every cell it pokes or prints);
     # native (the alternate registers: X = C, Y = E, D = 0 of the translated code stay): the multiplicand ends up shifted left by 8 and $66 = 0 like after the original loop ($65 was scrap)
     0x4056: (['exx', 'ld c,a', 'ld de,(ZP+0x63)', 'ld hl,0', 'ld b,8',
