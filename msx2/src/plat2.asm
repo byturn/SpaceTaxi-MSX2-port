@@ -3313,6 +3313,10 @@ gate_check:
         inc a
         ld (gate_on),a
         ld (gate_dirty),a
+        xor a
+        ld (gate_cnt),a         ; no known shapes (the pattern pairs follow as they appear)
+        ld (gate_rr),a
+        ld (gate_cur),a
         ld a,0xFF
         ld (gate_sig),a
         jr .mark
@@ -3340,19 +3344,30 @@ gate_sprites:
         ld a,(gate_on)
         or a
         ret z
+        ld a,(gate_dirty)
+        or a
+        call nz,gate_shape      ; the glyph changed: its shape's pattern pair (uploaded once per shape)
+        ld a,(gate_cur)
+        add a,a
+        add a,GATE_PAT
+        add a,a
+        add a,a                 ; pattern number * 4 of the left sprite
+        ld c,a
         ld hl,SATTR + GATE_PLANE * 4
         ld (hl),0xFF            ; y = -1: the sprite starts at line 0
         inc hl
         ld (hl),116
         inc hl
-        ld (hl),GATE_PAT * 4
+        ld (hl),c
         inc hl
         inc hl
         ld (hl),0xFF
         inc hl
         ld (hl),132
         inc hl
-        ld (hl),(GATE_PAT + 1) * 4
+        ld a,c
+        add a,4
+        ld (hl),a
         ld a,(COL + 18)
         and 15
         ld hl,c64msx
@@ -3361,30 +3376,13 @@ gate_sprites:
         ld b,(hl)               ; B = MSX palette entry
         ld a,(gate_sig)
         cp b
-        jr nz,.up
-        ld a,(gate_dirty)
-        or a
         ret z
-.up:    ld a,b
+        ld a,b
         ld (gate_sig),a
-        xor a
-        ld (gate_dirty),a
         push bc
         ld a,1
         ld b,14
         call vdp_reg
-        ld hl,SPR_PAT + GATE_PAT * 32
-        call vdp_waddr
-        ld c,0                  ; pattern 60: left byte, right byte; pattern 61: the last 8 dots, nothing
-        call gate_pass
-        inc c
-        call gate_pass
-        inc c
-        call gate_pass
-        ld b,16
-        xor a
-.z:     out (VDP_D),a
-        djnz .z
         ld hl,SPR_COL + GATE_PLANE * 16
         call vdp_waddr
         pop bc
@@ -3401,6 +3399,95 @@ gate_sprites:
         jr nz,.o
         dec c
         jr nz,.p
+        ret
+
+; gate_shape: the glyph $67 was redefined: gate_cur = the pattern pair of its shape.  The barrier cycles through a few shapes (4): each gets a pair of sprite patterns
+; (GATE_PAT + 2 * k, + 1) the first time it is seen, later the sprites only switch pattern numbers (no upload, no conversion).
+gate_shape:
+        xor a
+        ld (gate_dirty),a
+        ld a,(gate_cnt)
+        or a
+        jr z,.miss
+        ld b,a
+        ld de,GSRC
+        ld c,0
+.f:     ld hl,CH6 + 0x67 * 8
+        push de
+        push bc
+        ld b,8
+.c:     ld a,(de)
+        cp (hl)
+        jr nz,.d
+        inc de
+        inc hl
+        djnz .c
+        pop bc
+        pop de
+        ld a,c
+        ld (gate_cur),a
+        ret
+.d:     pop bc
+        pop de
+        ld hl,8
+        add hl,de
+        ex de,hl
+        inc c
+        djnz .f
+.miss:  ld a,(gate_cnt)
+        cp 6
+        jr c,.add
+        ld a,(gate_rr)          ; all 6 pairs are in use: replace one
+        ld c,a
+        inc a
+        cp 6
+        jr c,.r
+        xor a
+.r:     ld (gate_rr),a
+        ld a,c
+        jr .have
+.add:   ld c,a
+        inc a
+        ld (gate_cnt),a
+        ld a,c
+.have:  ld (gate_cur),a
+        ld l,a
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld de,GSRC
+        add hl,de
+        ex de,hl
+        ld hl,CH6 + 0x67 * 8
+        ld bc,8
+        ldir                    ; remember the shape
+        ld a,1
+        ld b,14
+        call vdp_reg
+        ld a,(gate_cur)
+        add a,a
+        add a,GATE_PAT
+        ld l,a
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld de,SPR_PAT
+        add hl,de
+        call vdp_waddr
+        ld c,0                  ; pattern k: left byte, right byte; pattern k + 1: the last 8 dots, nothing
+        call gate_pass
+        inc c
+        call gate_pass
+        inc c
+        call gate_pass
+        ld b,16
+        xor a
+.z:     out (VDP_D),a
+        djnz .z
         ret
 
 ; gate_pass: C = 0: bits 23..16 of the 24 dot strip (the 6 dots of a glyph line g four times), 1: bits 15..8, 2: bits 7..0 -> 8 lines, then 8 empty lines
