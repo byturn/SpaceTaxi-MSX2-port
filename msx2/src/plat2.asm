@@ -126,7 +126,83 @@ frame_sync:                     ; wait for the next vblank, then bring the scree
 ; ------------------------------------------------------------------------------------------------ cell drawing
 ; DE = cell offset (0..999): draw the 6x8 glyph SCR[off] in color COL[off] (4 bits per dot, black background) at the cell's VRAM address.
 draw_cell:                      ; (char, colour) -> 6x8 image: kept in the atlas (VRAM page 2, lines 212..243 = the part that is not displayed; 128 slots, direct mapped, tags in TAGS), cells are HMMM copies of it.
-        ld a,(anim_pal)         ; palette animated level: a cell that already shows the animated glyph (its colour is a palette entry) needs no redraw
+        ld a,(dc_mode)          ; the plain case (no title / instructions / palette animation / background colour / page mode): a short path
+        or a
+        jp nz,.gen
+        ld hl,celltab
+        add hl,de
+        add hl,de
+        ld c,(hl)
+        inc hl
+        ld b,(hl)
+        ld (dc_addr),bc
+        ld hl,COL
+        add hl,de
+        ld a,(hl)
+        and 15
+        ld b,a                  ; B = colour
+        ld hl,SCR
+        add hl,de
+        ld c,(hl)               ; C = char
+        ld a,(lz_on)            ; level H: the bar glyphs are drawn as their current shape (pseudo glyph)
+        or a
+        jr z,.fl
+        ld a,c
+        sub 0x91
+        cp 3
+        jr nc,.fl
+        ld l,a
+        ld h,0
+        ld a,l
+        ld hl,lz_cur
+        add a,l
+        ld l,a
+        ld c,(hl)
+.fl:    ld a,d                  ; the barrier cells of the top row are shown by sprites: the background stays blank
+        or a
+        jr nz,.fg
+        ld a,(gate_on)
+        or a
+        jr z,.fg
+        ld a,e
+        sub 18
+        cp 4
+        jr nc,.fg
+        ld c,0x20
+.fg:    ld a,c
+        cp 0x68
+        jr z,.f68
+        cp 0x84
+        jp z,.gen               ; (the title logo glyph: the general path knows its colour)
+.fk:    ld a,(dc_chr)           ; the same image as the cell before: no atlas look up
+        cp c
+        jr nz,.fm
+        ld a,(dc_col)
+        cp b
+        jr z,.fh
+.fm:    ld a,c
+        ld (dc_chr),a
+        ld a,b
+        ld (dc_col),a
+        call atlas_get
+        ld (dc_idx),a
+.fh:    ld e,0
+        jp cell_copy
+.f68:   ld a,d                  ; the blinking indicator cells (10, 11 of rows 23, 24 showing glyph $68) are always drawn dark grey: a sprite lights them
+        cp 3
+        jr nz,.fk
+        ld a,e
+        cp 0xA2
+        jr z,.q11
+        cp 0xA3
+        jr z,.q11
+        cp 0xCA
+        jr z,.q11
+        cp 0xCB
+        jr nz,.fk
+.q11:   ld b,11
+        jr .fk
+.gen:   ld a,(anim_pal)         ; palette animated level: a cell that already shows the animated glyph (its colour is a palette entry) needs no redraw
         or a
         jr z,.go
         ld hl,SCR
@@ -633,6 +709,10 @@ atlas_get:
 ; cell_copy: HMMM from atlas slot (dc_idx) to the cell at dc_addr in display page E
 cell_copy:
         ld a,(dc_idx)
+        ld hl,cc_last           ; the same atlas slot as the previous copy: SX / SY are in CMDBLK already
+        cp (hl)
+        jr z,.sd
+        ld (hl),a
         ld b,a
         and 31
         ld c,a
@@ -646,7 +726,7 @@ cell_copy:
         rrca                    ; (idx >> 5) * 8 + 212 = y of the slot inside page 2 (low byte; the high byte is 2)
         add a,212
         ld (CMDBLK + 2),a
-        ld bc,(dc_addr)
+.sd:    ld bc,(dc_addr)
         ld a,c
         and 0x7F
         add a,a
@@ -778,6 +858,7 @@ flush_dirty:                    ; draw the cells flagged in DIRTYMAP (the queue 
         ld a,0xFF               ; with hundreds of cells does not freeze the game; a big change (level start) is drawn in one go
         ld (dc_chr),a           ; the cell cache of draw_cell is stale (glyphs may have changed)
         ld (dc_col),a
+        ld (cc_last),a          ; CMDBLK may have been used for something else
         ld hl,(dirty_cnt)
         ld a,h
         or l
@@ -791,6 +872,16 @@ flush_dirty:                    ; draw the cells flagged in DIRTYMAP (the queue 
         ld a,0x8F
         out (VDP_C),a
         call title_update
+        ld a,(anim_pal)         ; the mode of draw_cell: 0 = plain (the short path)
+        ld hl,title_on
+        or (hl)
+        ld hl,inst_on
+        or (hl)
+        ld hl,bg_c64
+        or (hl)
+        ld hl,pages_on
+        or (hl)
+        ld (dc_mode),a
         ld a,(dq_full)          ; the dirty queue holds every flagged cell (no overflow, nothing left over): walk it instead of the bitmap
         ld hl,fd_pend
         or (hl)
