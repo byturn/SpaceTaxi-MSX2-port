@@ -167,8 +167,22 @@ Hold **CTRL + Z** (the one unused letter) while a level loads (the game start in
 * Title: the credit line ("MSX2 Conversion ...", blue) is moved 3 dots right by `title_shift` (plat2) after the gaps are drawn.
 * Snowflake hazards (art/hazards.txt P0-P2, tools/flake.py) have a centre dot, arms from step 2.
 
+## ROM layout: 128 KB (8 banks of 16 KB)
+| bank | content |
+|---|---|
+| 0 | core (page 1, fixed) |
+| 1 | engine (`BANK_ENGINE`) |
+| 2 | the hook modules (`BANK_HOOKS`, 8000h..) and, from A000h (`SPR_OFF`), the sprite patterns (`BANK_SPR` = 2) |
+| 3 | plat2 (`BANK_PLAT2`) |
+| 4 | sound (`BANK_SND`) |
+| 5, 6 | levels (LZSS, `BANK_LEVELS`) |
+| 7 | the collision tables + code (`BANK_COLL`, 8000h..) and, from A000h (`DATA_OFF`), the resource files (`BANK_DATA0` = 7) |
+* mkrom.py asserts that the hook modules fit before `SPR_OFF` and the collision bank before `DATA_OFF`; bank 7 is nearly full (about 900 bytes free), bank 2 about 2 KB.
+* The resource files (charset, title, logo, instructions, ending, the 4 demos) are LZSS streams: 10,703 -> 7,154 bytes.  Directory at `DATA_DIR` (A000h): 4 bytes per file (stream address, raw length), then `DATA_HEADS`: 16 raw bytes of the start of the files 4..8 (the ending and the demos: the engine reads their first bytes directly, `end_init` / `demo_load`).  `file_load`, `demo_fetch` and `chr_init` decode with `lz_decode`; the ending is one stream decoded to FBUF + 70h and runs on into DQ (directly behind FBUF).
+* Checked in openMSX: title, instructions, high scores (FM-PAC), all 25 levels (screen + colour data equal the files), sprites and collision (crash), the ending with the name entry, song 5 on the SCC.
+
 ## Level data compression (LZSS)
-* The level records are LZSS streams (`lzss` in tools/mkrom.py, decoder `lz_decode` in core.asm; before: RLE, `rle_decode`): two streams per level, screen codes + colours (2000 bytes -> FBUF) and params + hook module (1000 bytes -> LVP).  43,978 -> 29,199 bytes for the 25 levels (the 2 level banks 5, 6 hold 15.9 + 13.4 KB; bank 7 is an empty placeholder: BANK_SPR / BANK_COLL / BANK_SND keep their numbers).
+* The level records are LZSS streams (`lzss` in tools/mkrom.py, decoder `lz_decode` in core.asm; before: RLE, `rle_decode`): two streams per level, screen codes + colours (2000 bytes -> FBUF) and params + hook module (1000 bytes -> LVP).  43,978 -> 29,199 bytes for the 25 levels (the 2 level banks 5, 6 hold 15.9 + 13.4 KB).
 * Format: groups of 8 items behind a flag byte (MSB first, 1 = literal byte, 0 = match); a match is 2 bytes: offset low byte, then (offset high nibble << 4) | (length - 3), offset 1..4095 back, length 3..18; a match with offset 0 ends the stream.  The decoder returns HL = after the stream (the second stream follows the first).
 * Checked: the Python decoder (`unlzss`) round-trips all 50 streams; in openMSX the screen + colour data of all 25 levels equals the data of the RLE ROM (level U: the `LEVEL_FIXES` cell), and `lz_decode` called on the second stream of each level gives exactly params + hook module (`tools/lzcall.tcl`).  `load_level` takes 63 ms instead of 48 ms (`tools/lvcheck.tcl`, a bp on `load_level` / its `ret`).
 

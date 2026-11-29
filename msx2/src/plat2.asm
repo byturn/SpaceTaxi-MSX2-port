@@ -13,7 +13,8 @@
         jp file_map                     ; +15
         jp save_file                    ; +18
 
-DATA_DIR        equ 0x8000              ; in bank DATA0: file directory, 4 bytes per file: address (8000h-based), length
+DATA_DIR        equ 0xA000              ; in bank DATA0 (= COLL, from A000h): file directory, 4 bytes per file: LZSS stream address, raw length
+DATA_HEADS      equ DATA_DIR + 36       ; 16 raw bytes of the start of the files 4..8 (the ending and the demos H M S T)
 DIR_CHR         equ 0
 DIR_TITLE       equ 1
 DIR_LOGO        equ 2
@@ -1222,16 +1223,11 @@ chr_init:
         ldir
         xor a
         ld (cc_next),a
-        ld a,BANK_DATA0
-        ld hl,DATA_DIR + DIR_CHR * 4
-        ld de,tmp0
-        ld bc,4
-        call bank_ldir
-        ld hl,(tmp0)            ; file address
-        ld bc,(tmp0 + 2)        ; length (2048)
+        ld a,DIR_CHR
+        call dir_get            ; HL = the LZSS stream of the charset
         ld de,CHR
         ld a,BANK_DATA0
-        call bank_ldir
+        call lz_decode
         ld hl,CHR
         ld de,CH6
         ld b,0                  ; 256 glyphs
@@ -3007,19 +3003,10 @@ file_load:
         jr nz,.go
         ld de,FBUF + 0x24       ; the title file loads at C64 $9024
 .go:    ld a,BANK_DATA0
-        jp bank_ldir
-.end:   push hl                 ; the ending loads at $1770: pages $17..$1E are FBUF (the file starts at +$70), page $1F (255 bytes) is DQ
-        ld bc,0x790
-        ld de,FBUF + 0x70
+        jp lz_decode
+.end:   ld de,FBUF + 0x70       ; the ending loads at $1770: pages $17..$1E are FBUF (the file starts at +$70), page $1F (255 bytes) is DQ, directly behind FBUF: one stream fills both
         ld a,BANK_DATA0
-        call bank_ldir
-        pop hl
-        ld de,0x790
-        add hl,de
-        ld bc,255
-        ld de,DQ
-        ld a,BANK_DATA0
-        call bank_ldir
+        call lz_decode
         ld a,1                  ; DQ holds the end of the ending now: the dirty queue is switched off (always full -> the bitmap path)
         ld (dq_full),a
         ld a,DQ_SIZE
@@ -3028,8 +3015,7 @@ file_load:
 
 ; end_init: the first 16 bytes of the ending ($1770, read directly by the engine) and the demo ($0900) live in LD1 / LD0
 end_init:
-        ld a,DIR_END
-        call dir_get
+        ld hl,DATA_HEADS        ; the raw first 16 bytes of the ending
         ld de,LD1
         ld bc,16
         ld a,BANK_DATA0
@@ -3049,7 +3035,16 @@ demo_load:
         ret
 .found: ld a,c
         ld (demo_pend),a
-        call dir_get            ; the first 16 bytes now (the engine reads them directly), the rest when the demo is read (demo_fetch)
+        ld a,c                  ; the raw first bytes now (the engine reads them directly), the rest when the demo is read (demo_fetch): HEADS + 16 * (id - 4)
+        sub 4
+        ld l,a
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld de,DATA_HEADS
+        add hl,de
         ld de,LD0 + 2
         ld bc,14
         ld a,BANK_DATA0
@@ -3060,7 +3055,7 @@ demo_fetch:
         call dir_get
         ld de,FBUF + 2
         ld a,BANK_DATA0
-        jp bank_ldir
+        jp lz_decode
 demo_ids: db 'H','M','S','T'
 
 ; ------------------------------------------------------------------------------------------------ hardware sprites

@@ -102,6 +102,10 @@ SPR_SETS = 'CEFGKMPRWY'
 TITLE_CREDIT = 'MSX2 Conversion Byturn 2026'
 
 
+SPR_OFF = 0x2000          # offset of the sprite data in the HOOKS bank (the hook modules must fit before it)
+DATA_OFF = 0x2000         # offset of the resource files in the COLL bank (the collision tables + code must fit before it)
+
+
 def build_sprites():
     """Hardware sprite data (see plat2.asm "hardware sprites").  Every plane image (16x16 pattern 32 bytes + 16 line colours) of the taxi, the walkers, the star
     and the hazards of a level is RESIDENT in the sprite pattern table: pattern number 8.. = taxi / walkers / star (loaded once), SPR_HZ0.. = the level's
@@ -117,7 +121,7 @@ def build_sprites():
     from dump_walkers import mcrows
     OUT = os.path.join(ROOT, 'out')
     rd = lambda n: open(os.path.join(OUT, n), 'rb').read()
-    BASE = 0x8000
+    BASE = 0x8000 + SPR_OFF                    # the sprite patterns live in the HOOKS bank, behind the hook modules (< SPR_OFF bytes)
     N0 = 8
     colors = [bytes([1] * 16)]                  # id 0 = hidden plane (see plat2.asm slot_clr); the images start at id 1
 
@@ -664,11 +668,18 @@ def main():
                 if ch != ' ': d[1000 + 17 * 40 + c0 + k] = 0xFE
             d = bytes(d)
         files.append(d)
+    # the resource files are LZSS streams (decoded by lz_decode into the CHR RAM / FBUF); directory: 4 bytes per file (stream address, raw length), then 16 bytes of the
+    # raw start of the files 4..8 (the ending and the 4 demos: the engine reads their first bytes directly: end_init / demo_load), then the streams
+    comp = [lzss(d) for d in files]
+    assert len(files) == 9
+    base = 0x8000 + DATA_OFF
     d4 = bytearray()
-    addr = 0x8000 + 4 * len(files)
-    for d in files:
-        d4 += struct.pack('<HH', addr, len(d)); addr += len(d)
-    for d in files: d4 += d
+    addr = base + 4 * len(files) + 16 * 5
+    for d, z in zip(files, comp):
+        d4 += struct.pack('<HH', addr, len(d)); addr += len(z)
+    for d in files[4:9]: d4 += (d[:16] + bytes(16))[:16]
+    for z in comp: d4 += z
+    print('resource files: %d bytes raw -> %d bytes LZSS' % (sum(len(d) for d in files), sum(len(z) for z in comp)))
     # --- banks 5+: levels
     banks = []
     cur = bytearray()
@@ -702,17 +713,18 @@ def main():
         assert len(b) <= BANK, (name, len(b))
         rom.extend(b + bytes(BANK - len(b)))
         print('bank %d %-8s %5d bytes used' % (len(rom) // BANK - 1, name, len(b)))
+    hooks_bin = open(os.path.join(BUILD, 'hooks.bin'), 'rb').read().rstrip(b'\x00')
+    assert len(hooks_bin) <= SPR_OFF, 'the hook modules (%d bytes) must fit before the sprite data (%d)' % (len(hooks_bin), SPR_OFF)
+    assert len(collbank) <= DATA_OFF, 'the collision bank (%d bytes) must fit before the resource files (%d)' % (len(collbank), DATA_OFF)
     add(bytes(core), 'core')
     add(open(os.path.join(BUILD, 'engine.bin'), 'rb').read(), 'engine')
-    add(open(os.path.join(BUILD, 'hooks.bin'), 'rb').read(), 'hooks')
+    add(hooks_bin + bytes(SPR_OFF - len(hooks_bin)) + sprbank, 'hooks+spr')
     add(open(os.path.join(BUILD, 'plat2.bin'), 'rb').read(), 'plat2')
-    add(bytes(d4), 'data0')
-    for k, b in enumerate(banks): add(b, 'levels%d' % k)
-    while len(rom) < 8 * BANK: add(b'', 'free')                # (the banks 8.. keep their numbers: BANK_SPR, BANK_COLL, BANK_SND)
-    add(sprbank, 'sprites')
-    add(collbank, 'collide')
     add(open(os.path.join(BUILD, 'snd.bin'), 'rb').read(), 'snd')
-    while len(rom) < 16 * BANK: rom.extend(bytes(BANK))
+    for k, b in enumerate(banks): add(b, 'levels%d' % k)
+    add(bytes(collbank) + bytes(DATA_OFF - len(collbank)) + bytes(d4), 'coll+data0')
+    while len(rom) < 8 * BANK: rom.extend(bytes(BANK))
+    assert len(rom) == 8 * BANK, 'the ROM is bigger than 128 KB: %d' % len(rom)
     open(os.path.join(BUILD, 'spacetaxi.rom'), 'wb').write(rom)
     print('wrote build/spacetaxi.rom', len(rom), 'bytes')
 

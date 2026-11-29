@@ -13,9 +13,9 @@ BANK_REG_A      equ 0xB000              ; ... A000h-BFFFh
 BANK_ENGINE     equ 1                   ; translated engine (game.asm) + export table at 8000h
 BANK_HOOKS      equ 2                   ; level hook modules (levels.asm) + table at 8000h
 BANK_PLAT2      equ 3                   ; platform: display, input, loader, sprites (plat2.asm)
-BANK_DATA0      equ 4                   ; resource files (charset, title, logo), directory at 8000h
-BANK_LEVELS     equ 5                   ; packed levels (first of 3: banks 5-7)
-BANK_SPR        equ 8                   ; sprite frame records
+BANK_DATA0      equ 7                   ; resource files (LZSS streams: charset, title, logo ...), directory at A000h, behind the collision tables (bank COLL = the same bank)
+BANK_LEVELS     equ 5                   ; packed levels (banks 5, 6)
+BANK_SPR        equ 2                   ; sprite patterns: in the HOOKS bank from A000h (SPR_OFF)
 
 ; ---- platform RAM (after the generated EMB blocks), 256-aligned
 PLAT_RAM        equ (EMB_END + 0xFF) & 0xFF00
@@ -78,7 +78,7 @@ cheat_on        equ PV + 0x74           ; the level cheat is active (spr_set fol
 gsrc            equ PV + 0x78           ; 8 bytes: hole glyph of an inverse-video box
 conv_dst        equ PV + 0x80           ; word: destination of the glyph being converted
 gsrcp           equ PV + 0x82           ; word: source of the glyph being converted
-BANK_COLL       equ 9                   ; sprite shapes for the software collision
+BANK_COLL       equ 7                   ; sprite shapes for the software collision (8000h-9FFFh of this bank, then the resource files)
 
 ; ---- software collision (collide.asm), PV block
 CVT             equ PV + 0x90           ; 8 entries x 8 bytes: [0] active, [1,2] x0 = X - 24 (signed), [3,4] ytop = Y - 50 (signed), [5,6] shape address, [7] multicolor
@@ -159,7 +159,7 @@ scc_fr          equ SCCR + 9            ; 6 bytes: SCC frequency registers of th
 scc_vol         equ SCCR + 15           ; 3 bytes: SCC volumes (directly behind scc_fr)
 scc_wave        equ SCCR + 18           ; 32 bytes: the waveform to upload
 scc_code        equ SCCR + 50           ; the RAM routines (the probe at boot, then the flush)
-BANK_SND        equ 10                  ; sound: SID shadow -> PSG (snd.asm)
+BANK_SND        equ 4                   ; sound: SID shadow -> PSG / SCC (snd.asm)
 GCID            equ 0xF2C0              ; glyph cell cache (plat2.asm gc_cells): glyph ids of 4 entries (0FFh = free)
 GCN             equ 0xF2C4              ; cells of each entry (0FFh = stale, 0FEh = more than 6: not listed)
 GCL             equ 0xF2C8              ; 4 lists of up to 6 cell offsets (words)
