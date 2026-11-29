@@ -544,7 +544,7 @@ def main():
             for k, ch in enumerate(txt):
                 code = 0x20 if ch == ' ' else (0x30 + ord(ch) - 48 if ch.isdigit() else (0x41 + ord(ch) - 65 if ch.isupper() else 1 + ord(ch) - 97))
                 d[17 * 40 + c0 + k] = code
-                if ch != ' ': d[1000 + 17 * 40 + c0 + k] = 0xFC
+                if ch != ' ': d[1000 + 17 * 40 + c0 + k] = 0xFE
             d = bytes(d)
         files.append(d)
     d4 = bytearray()

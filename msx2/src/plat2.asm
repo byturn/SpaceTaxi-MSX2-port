@@ -1045,6 +1045,7 @@ flush_dirty:                    ; draw the cells flagged in DIRTYMAP (the queue 
 .stop:  ld a,1                  ; budget used up: the rest follows at the next frame sync
         ld (fd_pend),a
 .done:  call title_gaps
+        call title_shift
 .dw:    in a,(VDP_C)
         rrca
         jr c,.dw
@@ -1081,6 +1082,8 @@ title_update:
         cp (hl)
         ret z
         ld (hl),a
+        xor a
+        ld (title_sh),a
         ld hl,DIRTYMAP
         ld de,DIRTYMAP + 1
         ld bc,124
@@ -1115,6 +1118,29 @@ title_gaps:
         pop bc
         djnz .g
         ret
+
+; title_shift: once the title is completely drawn the credit line (cell row 17, y 142..149, cells 6..32) is moved 3 dots right (LMMM right to left, so the overlap is safe)
+title_shift:
+        ld a,(title_on)
+        or a
+        ret z
+        ld a,(fd_pend)
+        or a
+        ret nz
+        ld a,(title_sh)
+        or a
+        ret nz
+        inc a
+        ld (title_sh),a
+        ld hl,shiftblk
+        call vdp_cmd15
+        ld hl,shclr
+        jp vdp_cmd15
+shiftblk: dw 213,142,216,142,162,8
+        db 0,4,0x90             ; LMMM imp, DIX = 1
+shclr:  dw 0,0,52,142,3,8
+        db 0,0,0x80             ; LMMV colour 0
+
 vdp_cmd15:                      ; send the 15 byte command block at HL to R#32..R#46 once the VDP is idle
 .w:     in a,(VDP_C)
         rrca
