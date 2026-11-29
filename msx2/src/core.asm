@@ -61,6 +61,11 @@ boot:
         ld bc,PLAT_END - 0xC001
         ld (hl),0
         ldir
+        ld hl,0xF2B8            ; the platform variables above PLAT_END (pause, hs_erase, LOCUS ...): zero (pac_slot / pac_off are set by hs_load)
+        ld de,0xF2B9
+        ld bc,5
+        ld (hl),0
+        ldir
         ; ---- initial values: engine variable block and embedded cells come from the C64 image in ROM (same addresses)
         ld hl,0x7100
         ld de,VARB
