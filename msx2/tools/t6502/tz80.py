@@ -49,12 +49,16 @@ EMB_473C = [k for k, (a, b) in enumerate(EMB) if a == 0x473C][0]
 PATCH = {
     # fn_42BC: copy ($61) -> ($63), the count in $65/$66 (0 = 65536), forward byte by byte: LDIR; into the screen / colour RAM only the bytes that change are written and flagged
     0x42BC: (['exx',
-              'ld hl,(ZP+0x61)', 'call mapp', 'push hl', 'ld hl,(ZP+0x63)', 'call mapp', 'ex de,hl', 'pop hl', 'ld bc,(ZP+0x65)',
+              'ld hl,(ZP+0x61)', 'call mapp', 'push hl', 'ld hl,(ZP+0x63)', 'call mapp', 'ex de,hl', 'pop hl', 'ld bc,(ZP+0x65)', 'push bc',
               'ld a,d', 'sub SCR >> 8', 'cp 4', 'jr c,cp42bc', 'ld a,d', 'sub COL >> 8', 'cp 4', 'jr c,cp42bc',
               'ldir', 'jr cd42bc',
               '@cp42bc:', 'ld a,(de)', 'cp (hl)', 'jr z,cs42bc', 'ld a,(hl)', 'ld (de),a', 'ex de,hl', 'call dirty_hl', 'ex de,hl',
               '@cs42bc:', 'inc hl', 'inc de', 'dec bc', 'ld a,b', 'or c', 'jr nz,cp42bc',
-              '@cd42bc:', 'xor a', 'ld (ZP+0x65),a', 'ld (ZP+0x66),a', 'exx', 'ld e,0', 'ret'], None),
+              '@cd42bc:', 'ld a,(ZP+0x64)', 'sub 4', 'cp 4', 'jr nc,cn42bc',      # a block of 1000 or more bytes into the screen = a level screen: all cells are flagged (full redraw, page mode / palette decision)
+              'pop bc', 'push bc', 'ld hl,-0x03E8', 'add hl,bc', 'jr nc,cn42bc',
+              'ld hl,DIRTYMAP', 'ld de,DIRTYMAP+1', 'ld bc,124', 'ld (hl),0xFF', 'ldir', 'ld hl,1000', 'ld (dirty_cnt),hl', 'ld a,1', 'ld (dq_full),a',
+              '@cn42bc:', 'pop bc', 'ld hl,(ZP+0x61)', 'add hl,bc', 'ld (ZP+0x61),hl', 'ld hl,(ZP+0x63)', 'add hl,bc', 'ld (ZP+0x63),hl',
+              'xor a', 'ld (ZP+0x65),a', 'ld (ZP+0x66),a', 'exx', 'ld e,0', 'ret'], None),
     # ---- native versions of the engine's busiest small routines (the translated registers: X = BC with B = 0, Y = DE with D = 0, A; the alternate set is free)
     # FUN_4293: the sprite shadow ($71A7 positions, $719F colours, $7197 pointers, $718D X bit 8, $7196 enable) -> the VIC registers / sprite pointers
     0x4293: (['exx',
