@@ -43,7 +43,7 @@ display_init:                   ; SCREEN 5, 212 lines, 16x16 sprites, palette, c
         ld b,9 : call vdp_reg
         xor a : ld b,7 : call vdp_reg
         xor a : ld b,14 : call vdp_reg
-        xor a : ld b,18 : call vdp_reg
+        ld a,7 : ld b,18 : call vdp_reg
         xor a : ld b,23 : call vdp_reg
         ; palette
         ld hl,pal_tab
@@ -1128,13 +1128,13 @@ vdp_cmd15:                      ; send the 15 byte command block at HL to R#32..
         ret
 fillblk: dw 0,0,0,0,256,212
         db 0,0,0x80             ; LMMV, colour 0
-gapblk: dw 8,130,8,0,6,6        ; SX SY DX DY NX NY: left edge, below row 16
+gapblk: dw 16,130,16,0,6,6        ; SX SY DX DY NX NY: left edge, below row 16
         db 0,0,0xD0
-        dw 242,130,242,0,6,6
+        dw 250,130,250,0,6,6
         db 0,0,0xD0
-        dw 8,144,8,0,6,6
+        dw 16,144,16,0,6,6
         db 0,0,0xD0
-        dw 242,144,242,0,6,6
+        dw 250,144,250,0,6,6
         db 0,0,0xD0
 
 ; ------------------------------------------------------------------------------------------------ charset
@@ -3568,14 +3568,14 @@ gate_sprites:
         ld hl,SATTR + GATE_PLANE * 4
         ld (hl),0xFF            ; y = -1: the sprite starts at line 0
         inc hl
-        ld (hl),116
+        ld (hl),124
         inc hl
         ld (hl),c
         inc hl
         inc hl
         ld (hl),0xFF
         inc hl
-        ld (hl),132
+        ld (hl),140
         inc hl
         ld a,c
         add a,4
@@ -3804,11 +3804,11 @@ draw_muse:
         ld a,1
         ld b,14
         call vdp_reg
-        ld hl,0x182C
+        ld hl,0x1830
         ld a,(title_on)         ; the stretched title: the logo sits 12 lines lower
         or a
         jr z,.ns
-        ld hl,0x1E2C
+        ld hl,0x1E30
 .ns:    ld (vram_tmp),hl
         ld hl,museimg
         ld b,21

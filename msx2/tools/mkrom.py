@@ -60,7 +60,7 @@ def gen_tables():
     ct = []
     for off in range(1000):
         cy, cx = divmod(off, 40)
-        ct.append(cy * 8 * 128 + 4 + cx * 3)
+        ct.append(cy * 8 * 128 + 8 + cx * 3)
     db(['dw ' + ','.join('0x%04X' % ct[r + k] for k in range(min(8, 1000 - r))) for r in range(0, 1000, 8)], 'celltab.inc', 'VRAM address of the first byte of every screen cell (SCREEN 5, 8 dot margin)')
 
 
@@ -278,7 +278,7 @@ def build_sprites():
     A.append('XTAB:     ; C64 sprite X (9 bits) -> x on the 240 dot screen (X - 24) * 3/4 + 8, 255 = outside')
     for x9 in range(512):
         xs = x9 - 24
-        v = xs - (xs >> 2) + 8 if xs >= 0 else 999
+        v = xs - (xs >> 2) + 16 if xs >= 0 else 999
         if x9 % 16 == 0: A.append('        db ')
         A[-1] += ('%d' % (v if v < 241 else 255)) + (',' if x9 % 16 != 15 else '')
     # ---- bank 9: the collision shapes (tables first: pointer -> shape, hazard set / index -> shape, x / 6 and x % 6)
@@ -428,7 +428,7 @@ def gen_muse():
     img = [[0] * W for _ in range(21)]
     for ptrv, X in ((0xDB, 0x86), (0xDE, 0x9C), (0xDF, 0xA2), (0xE0, 0xBA), (0xE1, 0xD4)):
         blk = spri[(ptrv - 0xC0) * 64:(ptrv - 0xC0) * 64 + 63]
-        x0 = 8 + ((X - 24) * 3) // 4 - 88
+        x0 = 16 + ((X - 24) * 3) // 4 - 88
         for y in range(21):
             for sx in range(24):
                 if blk[y * 3 + sx // 8] >> (7 - sx % 8) & 1:

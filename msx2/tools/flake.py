@@ -4,13 +4,13 @@ import math
 CX, CY = 8, 9
 def rnd(v): return int(math.floor(v + 0.5))
 def flake(Lh, Ld, branches):
-    pts = set()
+    pts = {(0, 0)}                                                  # the centre dot
     def vec(a): return math.cos(math.radians(a)), math.sin(math.radians(a))
     for th in (0, 60, -60):
         c, s = vec(th)
         L = Lh if th == 0 else Ld
-        for t in range(1, L + 1):                                    # the centre dot stays empty (the original sprites have a hole in the middle)
-            if th != 0 and t % 2 == 1 and t != L and t != 1: continue   # the diagonals are dotted
+        for t in range(2, L + 1):                                    # a gap between the centre dot and the arms
+            if th != 0 and t % 2 == 1 and t != L: continue   # the diagonals are dotted
             pts.add((rnd(t * c), rnd(t * s)))
         for (tb, bl) in branches:
             tb = tb if th != 0 else min(tb, Lh - 2)
