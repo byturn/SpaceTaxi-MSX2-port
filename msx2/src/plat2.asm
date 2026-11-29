@@ -1225,7 +1225,15 @@ chr_init:
 .cg:    push bc
         push hl
         push de
+        ld a,b                  ; code = 256 - B (B = 0 first): codes $E0..$FF are graphics
+        dec a
+        cp 32
+        sbc a,a
+        and 1
+        ld (conv_gfx),a
         call conv_glyph
+        xor a
+        ld (conv_gfx),a
         pop de
         pop hl
         ld bc,8
@@ -1334,6 +1342,9 @@ conv_core:
         dec e
         jr nz,.tr
         pop hl                  ; source rows
+        ld a,(conv_gfx)
+        or a
+        jr nz,.graph            ; codes $E0..$FF (level graphics such as the soldier of level Y): never merged like text
         ld a,(gcols)
         or a
         jr z,.text
@@ -2130,12 +2141,23 @@ chr_conv_one:                   ; convert glyph chr_cur
         add hl,de
         ex de,hl
         pop hl
+        ld a,(chr_cur)
+        cp 0xE0
+        sbc a,a
+        cpl
+        and 1
+        ld (conv_gfx),a        ; codes $E0..$FF: graphics
         call conv_cached
+        xor a
+        ld (conv_gfx),a
         ld a,(chr_cur)
         jp atlas_inval
 
 ; conv_cached: HL = source glyph (8 rows), DE = destination: conv_glyph with a small cache of recent conversions (animated glyphs alternate between a few shapes)
 conv_cached:
+        ld a,(conv_gfx)         ; graphics are converted by another rule: not through the cache (keyed by the shape only)
+        or a
+        jp nz,conv_glyph
         ld (cc_src),hl
         ld (cc_dst),de
         ld ix,CCACHE

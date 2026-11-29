@@ -161,13 +161,17 @@ snd_update:
         rrca
         or b
         ld (ix+0),a
-.out:   ld a,(ix+0)                     ; volume = (level / 16) * master / 15
+.out:   ld a,(ix+0)                     ; volume = vol_tab[level / 16] * master / 15 (the SID amplitude is linear, the PSG volume steps are 3 dB: a linear mapping made the quiet SID sustains (the ambulance siren: sustain 4) almost inaudible)
         rrca
         rrca
         rrca
         rrca
         and 15
-        ld b,a
+        ld e,a
+        ld d,0
+        ld hl,vol_tab
+        add hl,de
+        ld b,(hl)
         ld a,(snd_mv)
         ld c,a
         xor a
@@ -606,6 +610,7 @@ delay:  ld a,4
         include "musicdata.inc"
 
         ALIGN 16
+vol_tab: db 0,4,5,7,8,9,9,10,11,12,12,13,13,14,14,15      ; round(15 * sqrt(level / 15))
 atk_tab:                                ; level increase per frame (60 Hz) for the SID attack times 2 8 16 24 38 56 68 80 100 250 500 800 1000 3000 5000 8000 ms
         db 255,255,255,177,112,76,62,53,42,17,9,5,4,2,1,1
 dec_tab:                                ; level decrease per frame for decay / release times 6 24 48 72 114 168 204 240 300 750 1500 2400 3000 9000 15000 24000 ms
