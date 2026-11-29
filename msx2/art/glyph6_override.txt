@@ -28,3 +28,22 @@
 #.##..
 #.##..
 #.##..
+# Level L (MAGNETS): the lightning under the magnets ($95: the original 8 dot columns 0+1 and 4+5 merged) and the gray chip row under the teeth ($96: columns 1..6 of the original)
+[95]
+.#..#.
+#....#
+##...#
+#.#.#.
+#..##.
+#..##.
+#.##.#
+...#.#
+[96]
+######
+.####.
+#.##.#
+#.##.#
+#....#
+#....#
+##..##
+#....#

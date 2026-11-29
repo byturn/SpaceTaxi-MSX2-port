@@ -2660,7 +2660,7 @@ pac_cb_load:
 .nx:    ld a,(pac_blk)
         inc a
         ld (pac_blk),a
-        cp 32
+        cp 31                           ; blocks 1..30: the SRAM is 1FFEh bytes, 5FFEh / 5FFFh are the lock registers (a 255 byte record in block 31 would reach 5FFEh)
         jr nz,.b
         call pac_close
         or a
@@ -2718,7 +2718,7 @@ pac_cb_save:
 .s3:    ld a,(pac_blk)
         inc a
         ld (pac_blk),a
-        cp 32
+        cp 31
         jr nz,.s1
         ld a,1                          ; no record: a completely blank block (32 bytes of FFh)
         ld (pac_blk),a
@@ -2738,7 +2738,7 @@ pac_cb_save:
 .f3:    ld a,(pac_blk)
         inc a
         ld (pac_blk),a
-        cp 32
+        cp 31
         jr nz,.f1
         call pac_close                  ; no room in this FM-PAC: try the next one
         or a
