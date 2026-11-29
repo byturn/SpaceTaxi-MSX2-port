@@ -536,7 +536,8 @@ snd_update:
         out (PSG_A),a
         ld a,b
         out (PSG_D),a
-.mix:   ld a,7
+.mix:   call bell_step
+        ld a,7
         out (PSG_A),a
         ld a,(snd_mix)
         or 0x80
@@ -554,6 +555,37 @@ snd_update:
         call scc_code                   ; the flush
 .scx:   pop iy
         pop ix
+        ret
+
+; bell_step: the F1 feedback, a ding-dong on the PSG tone channel C for 24 frames (two notes of 12 frames, each decaying); clears the tone C bit of snd_mix while it rings
+bell_step:
+        ld a,(bell_t)
+        or a
+        ret z
+        dec a
+        ld (bell_t),a
+        ld e,0x6B                       ; ding: ~1 kHz
+        cp 12
+        jr nc,.n1
+        ld e,0x8F                       ; dong: ~780 Hz
+        jr .n2
+.n1:    sub 12
+.n2:    add a,4                         ; volume 15 .. 4
+        ld d,a
+        ld a,4
+        out (PSG_A),a
+        ld a,e
+        out (PSG_D),a
+        ld a,5
+        out (PSG_A),a
+        xor a
+        out (PSG_D),a
+        ld a,10
+        out (PSG_A),a
+        ld a,d
+        out (PSG_D),a
+        ld hl,snd_mix
+        res 2,(hl)
         ret
 
 ; divk: HL = 1905600 / HL (clamped to 1..4095, HL is never 0)

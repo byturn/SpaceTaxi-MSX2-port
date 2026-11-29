@@ -63,7 +63,7 @@ boot:
         ldir
         ld hl,0xF2B8            ; the platform variables above PLAT_END (pause, hs_erase, LOCUS ...): zero (pac_slot / pac_off are set by hs_load)
         ld de,0xF2B9
-        ld bc,5
+        ld bc,6
         ld (hl),0
         ldir
         ; ---- initial values: engine variable block and embedded cells come from the C64 image in ROM (same addresses)
@@ -950,6 +950,8 @@ plat_pause_poll:
         xor 1
         ld (pause_on),a
         ld (SYS1 + 0x1D),a
+        ld a,24                 ; the feedback bell (pause and resume)
+        ld (bell_t),a
 .same:  pop bc
         pop af
         push af
