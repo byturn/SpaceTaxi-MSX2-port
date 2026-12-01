@@ -1461,11 +1461,8 @@ conv_core:
 .gr:    ld a,(hl)
         inc hl
         push hl
+        ld h,RESAMP >> 8
         ld l,a
-        ld a,b                  ; the row (B counts 8..1): the table for the even or the odd rows
-        and 1
-        add a,RESAMP >> 8
-        ld h,a
         ld a,(hl)
         pop hl
         ld (de),a
