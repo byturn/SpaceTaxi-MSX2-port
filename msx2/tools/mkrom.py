@@ -52,8 +52,8 @@ def gen_tables():
         pairs.append('db ' + ','.join('0x%02X' % ((m << 4 if p & 2 else 0) | (m if p & 1 else 0)) for p in range(4)))
     db(pairs, 'pairtab.inc', 'PAIRTAB[c64 colour*4 + pair] = two dots (left = bit 1 of the pair) in the MSX colour index')
     import glyph6
-    rs = [glyph6.area_row(b, y) for y in (0, 1) for b in range(256)]     # graphics: 8 -> 6 dots (see tools/glyph6.py), table for even rows, then for odd rows
-    db(['db ' + ','.join('0x%02X' % rs[r + k] for k in range(16)) for r in range(0, 512, 16)], 'resamp.inc', 'RESAMP[(y & 1) * 256 + b]: 8 C64 dots -> 6 MSX dots (x4 repeat, drop every 4th, majority of 4; 2:2 by the parity of x + y), bits 7-2')
+    rs = [glyph6.area_row(b) for b in range(256)]     # graphics: 8 -> 6 dots (see tools/glyph6.py)
+    db(['db ' + ','.join('0x%02X' % rs[r + k] for k in range(16)) for r in range(0, 256, 16)], 'resamp.inc', 'RESAMP[b]: 8 C64 dots -> 6 MSX dots (x5 repeat, drop every 4th, majority of 5), bits 7-2')
     ov, cur = [], None          # hand drawn 6 dot glyphs (art/glyph6_override.txt): [code] + 8 rows of 6 characters
     for ln in open(os.path.join(ROOT, 'art', 'glyph6_override.txt'), encoding='utf-8'):
         ln = ln.rstrip()
