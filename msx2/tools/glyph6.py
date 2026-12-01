@@ -8,10 +8,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 't65
 
 
 def area_row(b):
-    """graphics (terrain, borders): 8 -> 6 dots in three steps: (1) every dot repeated 5 times (8 -> 40), (2) every 4th of those removed uniformly (40 -> 30), (3) groups of 5 -> one dot
+    """graphics (terrain, borders): 8 -> 6 dots in three steps: (1) every dot repeated 5 times (8 -> 40), (2) every 3rd of each 4 (i % 4 == 2) removed uniformly (40 -> 30), (3) groups of 5 -> one dot
     by majority (30 -> 6): no ties.  (Text-like glyphs use conv_text's column merging.)"""
     px = [(b >> (7 - c)) & 1 for c in range(8)]
-    seq = [px[i // 5] for i in range(40) if i % 4 != 3]
+    seq = [px[i // 5] for i in range(40) if i % 4 != 2]
     d = 0
     for k in range(6): d = (d << 1) | (1 if sum(seq[5 * k:5 * k + 5]) >= 3 else 0)
     return d << 2

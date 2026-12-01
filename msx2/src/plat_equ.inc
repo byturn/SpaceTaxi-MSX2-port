@@ -190,7 +190,7 @@ gate_on         equ 0xF2FD              ; 1 = the barrier of the top row (4 cell
 gate_dirty      equ 0xF2FE              ; 1 = the glyph $67 changed: the two patterns are uploaded again
 gate_sig        equ 0xF2FF              ; MSX colour last uploaded (0FFh = none)
 GATE_PLANE      equ 22
-GATE_PAT        equ 50                  ; 6 pairs of patterns 50 .. 61 (one pair per shape of the barrier glyph)
+GATE_PAT        equ 54                  ; 4 pairs of patterns 54 .. 61 (one pair per shape of the barrier glyph)
 SBLK            equ SPRRAM + 0xC0       ; 8 bytes: 1 = the planes of the C64 slot are already blank (an unused slot costs nothing at the next frame sync)
 lz_on           equ SPRRAM + 0xC8       ; level H: the laser bar glyphs $91..$93 are drawn from pre-converted shape images (pseudo glyphs $E0..$E7), see lz_conv
 lz_cnt          equ SPRRAM + 0xC9       ; shapes known (0..8)
@@ -199,7 +199,7 @@ lz_k            equ SPRRAM + 0xCD
 LZSRC           equ DQ + 0x80           ; 8 shapes x 8 bytes (the dirty queue is free while a level runs)
 lz_done         equ SPRRAM + 0xCE       ; level H: the laser columns were already looked at in this chr_update
 SAT_PLANES      equ 24                  ; planes the frame sync writes and uploads: the game's 20, the panel's 2, the barrier's 2 (a multiple of 4)
-gate_cnt        equ SPRRAM + 0xCF       ; shapes of the barrier glyph known (0..6)
+gate_cnt        equ SPRRAM + 0xCF       ; shapes of the barrier glyph known (0..4)
 gate_cur        equ SPRRAM + 0xD0       ; the pair of the current shape
 gate_rr         equ SPRRAM + 0xD1       ; pair replaced next when all 6 are used
 GSRC            equ DQ + 0xC0           ; 6 shapes x 8 bytes

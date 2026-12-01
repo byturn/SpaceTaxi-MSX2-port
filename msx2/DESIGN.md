@@ -36,6 +36,7 @@ Source analysis lives in ../disasm (Ghidra labels, listings, extracted PRGs).
   Left as auto drafts: C0-C4, F0/F1/F3-F12 (flames/fireworks), G3, K0-K11 trees (already clean), P2-P6, W legs (rows 3+), Y0-Y5, explosion sparks D1-D8.
   W "TAXI" logo letters (rows 0-2 of W0-W3) are hand-drawn per dot (T3 A4 X4 I2 wide, 3 rows; see out/w_logo_preview.png), the legs below stay auto drafts.
   NOTE: art rows may start with '#', only '# ' (hash+space) lines are comments; do NOT run build_fx.py --regen once art is hand-edited (it overwrites art/*.txt); TAXI_SPRI $DB-$E1 (MOUSE letters) and $E2-$E5 (small taxis) not handled yet.
+- Levels C and K switch the hazard slots to multicolor ($D01C=$FF): their hazards are Y/B/R two-plane OR pairs (art/hazards_mc.txt), see docs/PORT.md.
 - Hardware sprite budget: max 8 per scanline -> taxi 2 + passenger 2 = 4; explosion (24 wide) / hazards (slots 2-7) are wider than 16:
   decide per sprite (2 side-by-side planes or software blit).
 - C64 sets VIC sprite priority $FF in play (sprites behind foreground pixels); hardware sprites cannot do that.

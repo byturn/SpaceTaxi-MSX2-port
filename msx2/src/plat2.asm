@@ -3298,8 +3298,14 @@ pcol_chk:
         ld c,VDP_D
         otir
         jr .same
-.gen:   and 15                  ; colour id 0C0h + MSX colour: all 16 lines in that colour
+.gen:   ld d,a                  ; colour id 0C0h + MSX colour: all 16 lines in that colour; 0D0h + colour: the same with the CC bit
+        and 15
+        bit 4,d
         ld d,a
+        jr z,.g0
+        or 0x40
+        ld d,a
+.g0:    ld a,d
         ld l,e
         ld h,0
         add hl,hl
@@ -3553,14 +3559,20 @@ update_sprites:
         ld (T_SC),a             ; the colour of the slot is looked up once
 .rl:    ld a,(hl)               ; colour id
         inc hl
-        cp 0xFE
-        jr nz,.ci
+        cp 0xFD
+        jr c,.ci
+        ld iyh,a                ; 0FEh = the colour of the slot, 0FDh = the same with the CC bit (the B plane of a multicolor hazard)
         ld a,(T_SC)             ; hazards: the colour of the slot
         or a
-        jr nz,.ci
+        jr nz,.sc
         call slot_col
         ld (T_SC),a
-.ci:    push hl                 ; pcol_chk inline: nothing to do when the plane already has this colour id
+.sc:    ld a,iyh
+        cp 0xFD
+        ld a,(T_SC)
+        jr nz,.ci
+        add a,0x10             ; colour id 0D0h + MSX colour: all lines in that colour with CC
+.ci:    push hl                ; pcol_chk inline: nothing to do when the plane already has this colour id
         ex af,af'
         ld a,e
         rrca
@@ -4142,12 +4154,12 @@ gate_shape:
         inc c
         djnz .f
 .miss:  ld a,(gate_cnt)
-        cp 6
+        cp 4
         jr c,.add
-        ld a,(gate_rr)          ; all 6 pairs are in use: replace one
+        ld a,(gate_rr)          ; all 4 pairs are in use: replace one
         ld c,a
         inc a
-        cp 6
+        cp 4
         jr c,.r
         xor a
 .r:     ld (gate_rr),a

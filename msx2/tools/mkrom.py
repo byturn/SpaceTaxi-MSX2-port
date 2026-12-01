@@ -140,7 +140,7 @@ def build_sprites():
     (pos 0/1 = first pair, 2/3 = second pair, 16 lines down or 16 dots right); dynamic: dw data address in bank SPR (n x (32 pattern + 16 colour bytes)), n pos bytes.
     yoff = rows the art must move down so that its LAST row sits on the last row of the C64 sprite (feet / wheels on the ground).
     Returns (bank 8 bytes, asm lines of the records and tables, ptr {c64 sprite pointer: label}, haz {set: {index: label}})."""
-    for t in ('build_sprites.py', 'build_walkers.py', 'build_fx.py'):
+    for t in ('build_sprites.py', 'build_walkers.py', 'build_fx.py', 'build_mchaz.py'):
         subprocess.run([sys.executable, '-I', os.path.join(HERE, t)], cwd=ROOT, capture_output=True, check=True)
     from dump_walkers import mcrows
     OUT = os.path.join(ROOT, 'out')
@@ -276,6 +276,16 @@ def build_sprites():
     for ln in open(os.path.join(ROOT, 'art', 'hazards.txt'), encoding='utf-8'):
         if ln.startswith('['): names.append(ln[1:ln.index(']')])
     hz = rd('hazard_sprites.bin')
+    mcart, cur = {}, None                       # multicolor hazard frames (levels C and K, art/hazards_mc.txt): Y = yellow, B = slot colour, R = red
+    for ln in open(os.path.join(ROOT, 'art', 'hazards_mc.txt'), encoding='utf-8'):
+        ln = ln.rstrip('\n')
+        if ln.startswith('# ') or not ln.strip(): continue
+        if ln.startswith('['):
+            cur = ln[1:ln.index(']')]
+            mcart[cur] = []
+        else:
+            assert len(ln) == 16, (cur, ln)
+            mcart[cur].append(ln)
     set_top = {}
     for S in SPR_SETS:
         d = load_prg('SPRITES_%s' % S)[1]
@@ -309,6 +319,26 @@ def build_sprites():
                 if pat not in setpats[S]: setpats[S].append(pat)
             ents = [(0, hz0 + setpats[S].index(bytes(pa[:32])), cid(bytes(pa[32:48]))), (0, hz0 + setpats[S].index(bytes(pb[:32])), cid(bytes(pb[32:48])))]
             yo_h = 5            # the last art row (the wheels) is on the line of the C64 art's last row 20
+        elif n in mcart:        # multicolor: plane A = yellow + red (solid colour entry 1), plane B = blue + red (the colour of the slot with the CC bit: overlap = entry 3 = red)
+            art = mcart[n] + ['.' * 16] * (16 - len(mcart[n]))
+            assert len(art) == 16, n
+            planes, ents = [], []
+            for chs, cidv in (('YR', 0xC1), ('BR', 0xFD)):
+                pb = bytearray(32)
+                for y, row in enumerate(art):
+                    for x, ch in enumerate(row):
+                        if ch in chs: pb[y + 16 * (x // 8)] |= 0x80 >> (x % 8)
+                if not any(pb): continue
+                pb = bytes(pb)
+                if pb not in setpats[S]:        # the pattern table is small: reuse a pattern of the set that differs by <= 4 dots (not the other plane of this frame)
+                    for q in setpats[S]:
+                        if q not in [x[1] for x in planes] and sum(bin(a ^ b).count('1') for a, b in zip(pb, q)) <= 4:
+                            pb = q
+                            break
+                    else:
+                        setpats[S].append(pb)
+                planes.append((0, pb))
+                ents.append((0, hz0 + setpats[S].index(pb), cidv))
         else:
             for pos, pl in planes:
                 pat = bytes(pl[:32])
@@ -318,7 +348,7 @@ def build_sprites():
         haz.setdefault(S, {})[int(n[1:])] = lab
         res_rec(lab, yo_h, ents)
         chaz[(S, int(n[1:]))] = shape(yo_h, [(pos, bytes(pl[:32])) for pos, pl in planes])
-    assert all(hz0 + len(v) <= 62 for v in setpats.values()), {k: len(v) for k, v in setpats.items()}
+    assert all(hz0 + len(v) <= (54 if k in 'CK' else 62) for k, v in setpats.items())   # the barrier of C / K uses the patterns 54..61 (F has no barrier), {k: len(v) for k, v in setpats.items()}
     # ---- bank 8: base patterns, hazard set patterns, dynamic data
     bank8 = bytearray(base)
     sets_at = {}
@@ -499,6 +529,9 @@ def gen_voice():
         L.append('        db 0x%02X' % wid + chr(10) + '        dw voc%d' % k)
         body.append('voc%d:' % k)
         s = d[p:q + 1]
+        if wid == 0x55:         # "UP": 27 silent frames here + 16 at the start of "PLEASE" = a gap of 43 frames; 9 frames (~20 %) less
+            assert s[-10:] == bytes([0xFE] * 9 + [0xFF]), list(s[-10:])
+            s = s[:-10] + s[-1:]
         for j in range(0, len(s), 16): body.append('        db ' + ','.join(str(x) for x in s[j:j + 16]))
     L.append('        db 0')
     open(os.path.join(SRC, 'voicedata.inc'), 'w').write(chr(10).join(L + body) + chr(10))
