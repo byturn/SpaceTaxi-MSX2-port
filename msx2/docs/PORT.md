@@ -112,7 +112,7 @@ Known risks: pointer values stored in tables that are built at run time are not 
 * Not done: sprite/background priority (C64 $D01B), early-clock for sprites left of the screen, software collision ($D01E/$D01F are still 0: the taxi cannot crash or board yet), sound.
 
 ## Glyph conversion rules (tools/glyph6.py = reference, `conv_glyph` in plat2.asm, checked by tools/t6502/test_glyph.py)
-* Graphics (tiles, borders, anything with ink in column 0, or narrow ink touching column 7): keep source columns 0 1 3 4 5 7, i.e. drop the 3rd and the 7th dot from the left (columns 2 and 6) -> diagonals keep a regular step.
+* Graphics (tiles, borders, anything with ink in column 0, or narrow ink touching column 7): 8 -> 32 dots (each repeated 4 times), every 4th removed (32 -> 24), groups of 4 -> 1 dot by majority (24 -> 6). The groups are px0, px1/px2, px3, px4, px5/px6, px7: the two 2:2 groups take the left or the right dot by the parity of output x + row y (even = left). `RESAMP` = 2 tables (even rows, odd rows) from `glyph6.area_row`; hand-drawn overrides (glyph6_override.txt) are not affected.
 * Text-like glyphs (column 0 empty): ink columns merged (identical neighbours nearest the centre first) to <= 5 wide, centred when narrower; a 2-dot stem in a 4-wide glyph (I, 1) becomes 1 dot.
 * Inverse-video boxes (full frame of ink: the status panel digits): the hole is converted like a text glyph and inverted back.
 
